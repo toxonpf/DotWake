@@ -15,7 +15,7 @@ using System.Runtime.InteropServices;
 static class Installer {
  [STAThread] static int Main(string[] args){
   Application.EnableVisualStyles();Application.SetCompatibleTextRenderingDefault(false);
-  if(args.Length==1&&args[0]=="--verify"){using(var s=Assembly.GetExecutingAssembly().GetManifestResourceStream("DotWake.Payload"))using(var z=new ZipArchive(s,ZipArchiveMode.Read))return z.GetEntry("Install.ps1")!=null&&z.GetEntry("CallPanelV38.exe")!=null&&z.GetEntry("settings.txt")==null&&z.GetEntry("call-button.json")==null?0:1;}
+  if(args.Length==1&&args[0]=="--verify"){using(var s=Assembly.GetExecutingAssembly().GetManifestResourceStream("DotWake.Payload"))using(var z=new ZipArchive(s,ZipArchiveMode.Read))return z.GetEntry("Install.ps1")!=null&&z.GetEntry("CallPanelV38.exe")!=null&&z.GetEntry("offline-model.zip")!=null&&z.GetEntry("offline-model-license.txt")!=null&&z.GetEntry("wheelhouse/vosk-0.3.45-py3-none-win_amd64.whl")!=null&&z.GetEntry("settings.txt")==null&&z.GetEntry("call-button.json")==null?0:1;}
   using(var f=new Wizard(args.Length==1&&(args[0]=="--preview"||args[0]=="--render-motion-test"))){
    if(args.Length==1&&(args[0]=="--render-preview"||args[0]=="--render-preview-ru")){if(args[0]=="--render-preview-ru")f.SetLocale(false);f.RenderPreviews();return 0;}if(args.Length==1&&args[0]=="--render-motion-test"){f.RenderMotionTest();return 0;}
    Application.Run(f);
@@ -34,8 +34,8 @@ sealed class Wizard : Form {
  string name="Dot",phrase="привет дот";bool startup;
  Label statusLine,stepLine;ProgressStrip progress;TextBox details;
  readonly StringBuilder log=new StringBuilder();
- readonly string[] ruStages={"Подготавливаем файлы","Копируем приложение","Создаём окружение Python","Устанавливаем библиотеки","Загружаем модель речи","Проверяем распознавание","Создаём ярлыки","Готово"}; readonly string[] enStages={"Preparing files","Copying DotWake","Creating Python environment","Installing dependencies","Downloading speech model","Testing recognition","Creating shortcuts","Done"}; string[] stages {get{return english?enStages:ruStages;}}
- readonly bool demo; public Wizard(bool preview=false){demo=preview;
+ readonly string[] ruStages={"Подготавливаем файлы","Копируем приложение","Создаём окружение Python","Устанавливаем библиотеки","Распаковываем модель речи","Проверяем распознавание","Создаём ярлыки","Готово"}; readonly string[] enStages={"Preparing files","Copying DotWake","Creating Python environment","Installing dependencies","Unpacking speech model","Testing recognition","Creating shortcuts","Done"}; string[] stages {get{return english?enStages:ruStages;}}
+ readonly bool demo; public Wizard(bool preview=false){demo=preview;if(!demo){try{var saved=File.ReadAllLines(Path.Combine(destination,"settings.txt"),Encoding.UTF8);if(saved.Length==3){name=saved[1];phrase=saved[2];}}catch{}}
   Text="DotWake Setup";StartPosition=FormStartPosition.CenterScreen;FormBorderStyle=FormBorderStyle.None;ClientSize=new Size(840,500);MinimumSize=Size;MaximizeBox=false;BackColor=Bg;ForeColor=Ink;Font=new Font("Segoe UI",10);AutoScaleMode=AutoScaleMode.Dpi;DoubleBuffered=true;
   var sidebar=new BrandPanel();brand=sidebar;sidebar.Bounds=new Rectangle(0,0,272,500);sidebar.Page=()=>page;sidebar.LocalArt=demo;Controls.Add(sidebar);sidebar.MouseDown+=DragWindow;
   content.Bounds=new Rectangle(294,18,500,410);content.BackColor=Bg;Controls.Add(content);content.MouseDown+=DragWindow;
@@ -67,7 +67,7 @@ sealed class Wizard : Form {
    LabelAt(T("Распознавание на компьютере","Speech recognition on your device"),14,176,460,30,13,true);
    LabelAt(T("DotWake слушает только для вызова. Записи аудио не сохраняются.","DotWake listens for the wake phrase. It does not save audio recordings."),14,209,480,48,11,false,Muted);
    LabelAt(T("Что понадобится","Requirements"),14,274,465,30,13,true);
-   LabelAt(T("Windows x64  ·  ChatGPT с Dot  ·  Python 3.12 x64\r\nИнтернет для загрузки модели и библиотек.","Windows x64 · ChatGPT with Dot · Python 3.12 x64\r\nInternet for the speech model and dependencies."),14,308,480,58,11,false,Muted);
+   LabelAt(T("Windows x64  ·  ChatGPT с Dot  ·  Python 3.12 x64\r\nМодель и библиотеки внутри установщика.","Windows x64 · ChatGPT with Dot · Python 3.12 x64\r\nIncludes the speech model and dependencies."),14,308,480,58,11,false,Muted);
    next.Text=T("Начать","Get started");
   }else if(p==1){
    Header(T("Установка · 2 из 4","Setup · 2 of 4"),T("Настрой DotWake","Set up DotWake"),T("Имя, фраза и папка установки. Эти настройки можно будет изменить позже.","Choose the installation folder, display name and wake phrase."));
@@ -79,7 +79,7 @@ sealed class Wizard : Form {
    startBox=new CheckBox{Text=T("Запускать с Windows после калибровки","Start with Windows after calibration"),Bounds=new Rectangle(14,306,485,36),ForeColor=Ink,BackColor=Bg,Checked=startup,Font=new Font("Segoe UI",11)};content.Controls.Add(startBox);
    LabelAt(T("Фраза должна быть на русском языке. Можно изменить в меню виджета.","The wake phrase must be in Russian. You can change it later in settings."),14,354,480,43,10,false,Muted);next.Text=T("Установить","Install");
   }else if(p==2){
-   Header(T("Установка · 3 из 4","Setup · 3 of 4"),T("Устанавливаем DotWake","Installing DotWake"),T("Загрузка и настройка выполняются в этом окне.","Setup downloads and configures everything in this window."));
+   Header(T("Установка · 3 из 4","Setup · 3 of 4"),T("Устанавливаем DotWake","Installing DotWake"),T("Установка библиотек и модели выполняется в этом окне.","Setup installs the bundled dependencies and speech model."));
    statusLine=LabelAt(stages[Math.Min(stage,7)],14,166,484,34,15,true);
    progress=new ProgressStrip{Bounds=new Rectangle(14,210,484,10),Stage=stage};content.Controls.Add(progress);
    stepLine=LabelAt(T("Этап ","Step ")+Math.Min(stage+1,7)+T(" из 7"," of 7"),14,236,484,27,10,false,Muted);
@@ -88,22 +88,37 @@ sealed class Wizard : Form {
    details.Top=314;details.Height=79;next.Text=T("Установка","Installing");next.Enabled=false;close.Visible=false;
   }else{
    Header(success?T("Установка · 4 из 4","Setup · 4 of 4"):T("Установка · Ошибка","Setup · Error"),success?T("DotWake установлен","DotWake is installed"):T("Не удалось установить","Installation couldn't finish"),success?T("Остался один шаг: открыть чат Dot и настроить кнопку звонка.","One step left: open your Dot chat and calibrate its call button."):T("Установщик остановлен. Текущая рабочая установка не изменена.","Setup has stopped. Your existing installation was not changed."));
-   if(success){LabelAt(T("1. Открой нужный чат Dot в ChatGPT.","1. Open the Dot chat in ChatGPT."),14,170,480,30,11,true);LabelAt(T("2. Нажми «Калибровка» и следуй инструкции.","2. Select Calibrate and follow the instructions."),14,208,480,30,11,true);LabelAt(T("3. Запусти голосовой триггер через меню Пуск.","3. Start the voice listener from the Start menu."),14,246,480,30,11,true);var cal=MakeButton(T("Калибровка","Calibrate"),new Rectangle(14,303,160,38),true);content.Controls.Add(cal);cal.Click+=delegate{if(demo)return;try{Process.Start(new ProcessStartInfo{FileName=Path.Combine(destination,"Calibrate.cmd"),Arguments=english?"en":"ru",UseShellExecute=true,WorkingDirectory=destination});}catch(Exception ex){MessageBox.Show(this,ex.Message);}};LabelAt(T("Управление и настройки доступны в меню Пуск → DotWake.","Find controls and settings in Start menu → DotWake."),14,356,480,42,10,false,Muted);}
+   if(success){LabelAt(T("1. Открой нужный чат Dot в ChatGPT.","1. Open the Dot chat in ChatGPT."),14,170,480,30,11,true);LabelAt(T("2. Нажми «Калибровка» и следуй инструкции.","2. Select Calibrate and follow the instructions."),14,208,480,30,11,true);LabelAt(T("3. Запусти голосовой триггер через меню Пуск.","3. Start the voice listener from the Start menu."),14,246,480,30,11,true);var cal=MakeButton(T("Калибровка","Calibrate"),new Rectangle(14,303,160,38),true);content.Controls.Add(cal);var start=MakeButton(T("Запустить","Start listener"),new Rectangle(190,303,160,38),true);content.Controls.Add(start);start.Click+=delegate{if(!demo)StartListener();};cal.Click+=delegate{if(demo)return;try{Process.Start(new ProcessStartInfo{FileName=Path.Combine(destination,"Calibrate.cmd"),Arguments=english?"en":"ru",UseShellExecute=true,WorkingDirectory=destination});}catch(Exception ex){MessageBox.Show(this,ex.Message);}};LabelAt(T("Управление и настройки доступны в меню Пуск → DotWake.","Find controls and settings in Start menu → DotWake."),14,356,480,42,10,false,Muted);}
    else{var error=new TextBox{Text=log.ToString(),Bounds=new Rectangle(14,162,484,223),ReadOnly=true,Multiline=true,ScrollBars=ScrollBars.Vertical,BackColor=Field,ForeColor=Ink,BorderStyle=BorderStyle.FixedSingle};content.Controls.Add(error);error.SelectionStart=error.TextLength;error.ScrollToCaret();}
    next.Text=T("Закрыть","Close");
   }
   content.ResumeLayout(true);Invalidate(true);if(oldFrame!=null){var newFrame=CaptureContent();transition=new PageTransition(oldFrame,newFrame,direction);transition.Bounds=content.ClientRectangle;content.Controls.Add(transition);transition.BringToFront();transition.Finished+=delegate{if(transition!=null){var t=transition;transition=null;t.Dispose();}};}
  }
+ static bool ExistingDotWake(string dest){return File.Exists(Path.Combine(dest,".dotwake-install"))||(File.Exists(Path.Combine(dest,"WakeBackground.pyw"))&&File.Exists(Path.Combine(dest,"CallPanelV38.exe"))&&File.Exists(Path.Combine(dest,"requirements.txt")));}
  void Advance(){
   if(page==0){ShowPage(1);return;}if(page==3){Close();return;}if(page!=1)return;
   StoreFields();try{
    destination=Path.GetFullPath(destination);
-   if(!demo&&Directory.Exists(destination)&&Directory.GetFileSystemEntries(destination).Length>0)throw new Exception(T("Выбери новую пустую папку установки.","Choose a new, empty installation folder."));
+   if(!demo&&Directory.Exists(destination)&&Directory.GetFileSystemEntries(destination).Length>0){if(!ExistingDotWake(destination))throw new Exception(T("Выбери новую пустую папку или существующую установку DotWake.","Choose an empty folder or an existing DotWake installation."));if(MessageBox.Show(this,T("Обновить или восстановить DotWake в этой папке? Имя, фраза и калибровка сохранятся.","Update or repair DotWake in this folder? Existing preferences and calibration will be preserved."),T("Восстановление установки","Repair installation"),MessageBoxButtons.YesNo,MessageBoxIcon.Question)!=DialogResult.Yes)return;}
    if(String.IsNullOrWhiteSpace(name)||name.Length>60)throw new Exception(T("Введите имя, не длиннее 60 символов.","Enter a display name of up to 60 characters."));
    phrase=Regex.Replace(phrase.Trim().ToLowerInvariant(),@"[\s,]+"," ");
    if(!Regex.IsMatch(phrase,@"^[а-яё]+( [а-яё]+){0,9}$")||phrase.Length>100)throw new Exception(T("Введите русскую фразу вызова до 10 слов.","Enter a Russian wake phrase of up to 10 words."));
    installing=true;stage=0;log.Clear();ShowPage(2);if(demo){var timer=new Timer{Interval=450};timer.Tick+=delegate{stage++;if(stage<=7){statusLine.Text=stages[stage];stepLine.Text=T("Этап ","Step ")+Math.Min(stage+1,7)+T(" из 7"," of 7");progress.Stage=stage;progress.Invalidate();}if(stage>=7){timer.Stop();timer.Dispose();installing=false;success=true;ShowPage(3);}};timer.Start();}else Task.Factory.StartNew(Install);
   }catch(Exception ex){MessageBox.Show(this,ex.Message,T("Параметры установки","Setup options"),MessageBoxButtons.OK,MessageBoxIcon.Information);}
+ }
+ void StartListener(){
+  try{
+   if(!File.Exists(Path.Combine(destination,"call-button.json"))){MessageBox.Show(this,T("Сначала откалибруй кнопку звонка.","Calibrate the call button first."),"DotWake");return;}
+   bool running=false;try{using(var mutex=System.Threading.Mutex.OpenExisting(@"Local\DotWake.Listener"))running=true;}catch(System.Threading.WaitHandleCannotBeOpenedException){}
+   if(running){
+    if(MessageBox.Show(this,T("Уже работает другой слушатель DotWake. Переключиться на эту установку? Текущий звонок не завершится.","Another DotWake listener is running. Switch to this installation? The current call will not end."),"DotWake",MessageBoxButtons.YesNo,MessageBoxIcon.Question)!=DialogResult.Yes)return;
+    try{using(var stop=System.Threading.EventWaitHandle.OpenExisting(@"Local\DotWake.StopListener"))stop.Set();}catch(System.Threading.WaitHandleCannotBeOpenedException){}
+    for(int i=0;i<30;i++){try{using(var mutex=System.Threading.Mutex.OpenExisting(@"Local\DotWake.Listener")){System.Threading.Thread.Sleep(100);}}catch(System.Threading.WaitHandleCannotBeOpenedException){running=false;break;}}
+    if(running)throw new Exception(T("Старый слушатель ещё не завершился. Попробуй снова.","The previous listener is still stopping. Try again."));
+   }
+   Process.Start(new ProcessStartInfo{FileName=Path.Combine(destination,@".venv\Scripts\pythonw.exe"),Arguments="\""+Path.Combine(destination,"WakeBackground.pyw")+"\"",UseShellExecute=false,CreateNoWindow=true,WorkingDirectory=destination});
+   MessageBox.Show(this,T("Слушатель запущен. Заверши текущий звонок и произнеси заданную фразу.","Listener launched. End any current call, then say your wake phrase."),"DotWake");
+  }catch(Exception ex){MessageBox.Show(this,ex.Message,"DotWake",MessageBoxButtons.OK,MessageBoxIcon.Warning);}
  }
  void Install(){
   string temp=Path.Combine(Path.GetTempPath(),"DotWake-Setup-"+Guid.NewGuid().ToString("N"));
@@ -116,7 +131,7 @@ sealed class Wizard : Form {
    using(var proc=new Process{StartInfo=psi}){
     proc.OutputDataReceived+=(sender,e)=>PostLine(e.Data);proc.ErrorDataReceived+=(sender,e)=>PostLine(e.Data);
     proc.Start();proc.BeginOutputReadLine();proc.BeginErrorReadLine();proc.WaitForExit();
-    int code=proc.ExitCode;BeginInvoke((Action)delegate{success=code==0;installing=false;if(!success)log.AppendLine("Exit code: "+code);ShowPage(3);});
+    int code=proc.ExitCode;BeginInvoke((Action)delegate{success=code==0;installing=false;if(!success)log.AppendLine("Exit code: "+code);try{File.WriteAllText(Path.Combine(destination,"diagnostics","install.log"),log.ToString(),Encoding.UTF8);}catch{}ShowPage(3);});
    }
   }catch(Exception ex){BeginInvoke((Action)delegate{log.AppendLine(ex.Message);success=false;installing=false;ShowPage(3);});}
   finally{try{string root=Path.GetFullPath(Path.GetTempPath());if(Path.GetFullPath(temp).StartsWith(root,StringComparison.OrdinalIgnoreCase)&&Directory.Exists(temp))Directory.Delete(temp,true);}catch{}}

@@ -1,77 +1,85 @@
 <div align="center">
-  <img src="docs/banner.svg" alt="DotWake — Say the word. Start a conversation." width="850">
+  <a href="https://github.com/toxonpf/DotWake"><img src="docs/hero.gif" width="960" alt="DotWake — Call Dot by voice. Local wake recognition for Windows."></a>
 
-  <p><strong>A local wake phrase and minimal call companion for ChatGPT on Windows.</strong></p>
+  <br>
 
-  <img alt="Windows x64" src="https://img.shields.io/badge/Windows-x64-3478b8?style=flat-square">
-  <img alt="Python 3.12" src="https://img.shields.io/badge/Python-3.12-3776ab?style=flat-square">
-  <img alt="Local speech recognition" src="https://img.shields.io/badge/Voice-local-579a8a?style=flat-square">
-  <img alt="Experimental" src="https://img.shields.io/badge/Status-experimental-d6a55f?style=flat-square">
+  **[Releases](https://github.com/toxonpf/DotWake/releases)** &nbsp;·&nbsp; [Installation](#installation) &nbsp;·&nbsp; [Build from source](#build-from-source) &nbsp;·&nbsp; [Русский](README.ru.md)
 
-  [Download](https://github.com/toxonpf/DotWake/releases) · [Installation](#installation) · [How it works](#how-it-works) · [Русский](README.ru.md)
+  Windows x64 · Python 3.12 · English / Russian setup · Experimental
 </div>
 
----
+<br>
 
-## Your voice. One phrase.
+## Your voice. Your Dot.
 
-DotWake listens for a configurable Russian phrase on your computer, then starts a Dot call in the official ChatGPT desktop app. A compact floating panel provides quick access to call controls without keeping the main window in front of you.
+Say a phrase such as **«Привет, Дот»** to start a call in the official ChatGPT desktop app. DotWake listens for the phrase locally and brings up a floating companion so the main chat can stay in the background.
 
 <div align="center">
-  <img src="docs/active.png" alt="Compact call panel" width="332">
-  <img src="docs/drawer.png" alt="Expanded panel menu" width="332">
+  <table>
+    <tr>
+      <td align="center"><img src="docs/active.png" width="320" alt="Active call panel with timer, mute and hang up controls"></td>
+      <td align="center"><img src="docs/drawer.png" width="320" alt="Expanded call panel menu, including settings"></td>
+    </tr>
+    <tr><td align="center">Call controls</td><td align="center">Settings and quick actions</td></tr>
+  </table>
 </div>
 
-## Features
-
-| | |
-| :--- | :--- |
-| **Local wake phrase** | Vosk speech recognition runs locally; the phrase is configurable. |
-| **Compact call controls** | Call timer, mute and hang up, with progress indicators. |
-| **Customizable companion** | Change the displayed name and phrase in the panel settings. |
-| **Background operation** | Optional Windows startup; the listener releases the microphone during a call. |
-| **Graceful recovery** | If call controls are unavailable, open ChatGPT or open and minimize it. |
-| **No UI replacement** | Uses the official desktop application and Windows accessibility interfaces. |
+- **A phrase of your choice.** Customize the display name and Russian wake phrase without editing code.
+- **Controls at hand.** Timer, mute, hang up, keep-on-top and window recovery.
+- **Local by design.** Vosk recognizes the wake phrase on your computer; the listener releases the microphone during a call.
 
 ## Installation
 
-<div align="center"><img src="docs/installer.png" alt="DotWake graphical setup wizard" width="680"></div>
+<div align="center">
+  <img src="docs/installer.png" alt="DotWake installer with English and Russian language selection" width="720">
+</div>
 
-Requirements: Windows x64, the official ChatGPT desktop app with access to Dot calls, Python 3.12 x64, and an internet connection for the initial dependency and model download.
+The requirements are Windows x64, **Python 3.12 x64**, the official ChatGPT app with a Dot call available, and access to your Dot chat. The offline installer includes the speech model and Python dependencies.
 
-1. Download **DotWake-Setup.exe** from the [Releases](https://github.com/toxonpf/DotWake/releases) page.
-2. Choose an installation folder and optionally enable startup with Windows. Setup supports English and Russian.
-3. Set your display name and Russian wake phrase, for example **Привет, Дот**.
-4. Open the desired Dot chat in ChatGPT. Calibrate the call button as prompted.
-5. Open **Start menu → DotWake → Start listener**, then say the phrase.
+1. Download `DotWake-Setup.exe` from [Releases](https://github.com/toxonpf/DotWake/releases) when available, or [build it locally](#build-from-source).
+2. Choose English or Russian, the installation folder, your display name and a Russian wake phrase. Optionally enable startup after calibration.
+3. Wait for setup to complete. It installs the bundled dependencies and speech model without downloading them. An interrupted setup can be repaired by selecting the same installation folder.
+4. Open the desired Dot chat without an active call. Select **Calibrate** and follow the instruction to hover over the start-call button.
+5. In the Windows Start menu, open **DotWake → Start listener**. Now say your phrase.
 
-> The installer is unsigned. Review the source if you prefer to build it yourself. Do not disable Windows security protections.
+> [!NOTE]
+> The initial release is experimental, and the installer is unsigned. You can inspect and build the source rather than disabling Windows security protections.
 
-### Use the panel
+### Everyday use
 
-- Right-click the panel to access settings, pinning, positioning and closing it without hanging up.
-- If you change the phrase, the listener reloads it when it returns to waiting.
-- To stop listening, use **Stop listener** in the Start menu.
-- Automatic name detection only works if the application exposes a compatible accessibility label; otherwise the manual name is used.
+| Action | Where to find it |
+| :--- | :--- |
+| Start listening | Start menu → DotWake → Start listener |
+| Stop listening | Start menu → DotWake → Stop listener |
+| Change name or phrase | Right-click the panel → Settings |
+| Open or restore ChatGPT | Panel menu / Open and minimize |
+| Close the panel without hanging up | Right-click the panel → Close panel |
+
+The listener reloads a changed phrase when it returns to its waiting state. Automatic name detection uses an accessible name only if ChatGPT exposes a compatible label; otherwise the manual name is retained.
 
 ## How it works
 
 ```mermaid
 flowchart LR
-  A["Microphone"] --> B["Local Vosk recognizer"]
-  B --> C{"Wake phrase?"}
-  C -- Yes --> D["Windows accessibility"]
-  D --> E["Official ChatGPT · Dot call"]
-  E --> F["Floating call panel"]
-  F --> G["Call ends"]
-  G --> B
+  A["Microphone"] --> B["Vosk · local recognition"]
+  B -- Wake phrase --> C["Windows accessibility"]
+  C --> D["Official ChatGPT call"]
+  D --> E["Floating panel"]
+  E -- Call ends --> B
 ```
 
-The wake listener works with microphone samples in memory. It does not save or upload them. ChatGPT handles the actual conversation using its own normal audio and network behavior. The panel can detect call activity via Windows audio session metadata without recording audio.
+The wake recognizer processes samples in memory without storing or uploading them. The actual conversation happens in ChatGPT, under the app's own audio and network behavior. DotWake can observe Windows audio session metadata to recognize call activity without recording the conversation.
+
+## Known limitations
+
+- A fully closed ChatGPT window may not expose the call's controls. **Open and minimize** can recover access, but the window may briefly appear.
+- The native Dot's internal activity is not exposed reliably. The independent graphical companion in this repository is not a mirror of the ChatGPT avatar.
+- Access to Dot calls depends on your ChatGPT account and app. DotWake neither grants access nor replaces the official client.
+- This recognizer uses a Russian language model; the installer UI supports English and Russian.
 
 ## Build from source
 
-Clone the repository, then run the following in PowerShell:
+On Windows, with Git, Python 3.12 x64 and the .NET Framework compiler installed:
 
 ```powershell
 git clone https://github.com/toxonpf/DotWake.git
@@ -79,21 +87,22 @@ cd DotWake
 powershell -NoProfile -File .\BuildInstaller.ps1
 ```
 
-The Windows .NET Framework compiler builds the native helpers and the installer. The output is **dist/DotWake-Setup.exe**.
+Output: `dist/DotWake-Setup.exe`. On the first build, the script prepares the public Vosk model and Python wheels from their official sources; later builds reuse the offline payload.
 
-| Directory or file | Purpose |
+| Path | Purpose |
 | :--- | :--- |
-| `src/` | WinForms panel, Windows call integration and installer |
-| `wake_loop.py` | Repeated local voice trigger and call lifecycle |
-| `CallButton.ps1` | Call-button calibration and accessibility invocation |
-| `BuildInstaller.ps1` | Reproducible installer packaging |
+| `src/` | WinForms widget, native Windows helpers and setup wizard |
+| `wake_loop.py` | Local wake recognition and call lifecycle |
+| `CallButton.ps1` | Call-button calibration and invocation |
+| `Install.ps1` | Dependency installation and shortcuts |
+| `PrepareOffline.ps1` | Preparing Vosk model and Python wheels |
+| `BuildInstaller.ps1` | Packaging the installer |
+| `tools/GenerateReadmeArt.ps1` | Reproduces independent animated README artwork with FFmpeg |
 
-## Known limitations
 
-DotWake is experimental: it depends on the accessibility behavior of the official ChatGPT app. A fully closed application may not expose call controls immediately; the recovery options can briefly show the ChatGPT window. Exact synchronization with the native Dot avatar's internal states is not available. The distributed avatar and icons are independent graphics, and proprietary ChatGPT graphics are not included.
 
-## Privacy and independence
+---
 
-User settings, calibration data, logs, local models and personal graphics are excluded from source control. The project needs neither an OpenAI API key nor a separate voice-service account. It does not grant access to Dot calls that your existing account does not have.
-
-DotWake is an independent community utility, not an official OpenAI product. ChatGPT and Dot are names of their respective owners.
+<div align="center">
+  <sub>DotWake is an independent project, not an official OpenAI product. No proprietary ChatGPT graphics, user settings, voice recordings, logs or calibration data are included. See <a href="THIRD-PARTY-NOTICES.md">third-party notices</a> for the Vosk model and bundled packages.</sub>
+</div>
