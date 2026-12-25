@@ -5,7 +5,7 @@ Set-Location -LiteralPath $root
 $output=[IO.Path]::GetFullPath((Join-Path $root $OutputPath))
 New-Item -ItemType Directory -Force -Path (Split-Path -Parent $output) | Out-Null
 & "$PSScriptRoot\Build.ps1"
-if(!(Test-Path -LiteralPath dist\offline-model-ja.zip) -or !(Test-Path -LiteralPath dist\offline-model-en.zip) -or !(Test-Path -LiteralPath dist\offline-model.zip) -or !(Test-Path -LiteralPath dist\offline-model-license.txt) -or !(Test-Path -LiteralPath dist\offline-wheelhouse)){& "$PSScriptRoot\PrepareOffline.ps1"}
+if(!(Test-Path -LiteralPath dist\offline-model-ja.zip) -or !(Test-Path -LiteralPath dist\offline-model-en.zip) -or !(Test-Path -LiteralPath dist\offline-model.zip) -or !(Test-Path -LiteralPath dist\offline-model-license.txt) -or !(Test-Path -LiteralPath dist\offline-wheelhouse) -or !(Get-ChildItem -LiteralPath dist\offline-wheelhouse -Filter "Janome-0.5.0*.whl" -ErrorAction SilentlyContinue)){& "$PSScriptRoot\PrepareOffline.ps1"}
 if(@(Get-ChildItem -LiteralPath dist\offline-wheelhouse -Filter "*.whl").Count -lt 3){throw "Offline wheels are incomplete."}
 & "$PSScriptRoot\PrepareRuntime.ps1"
 New-Item -ItemType Directory -Force -Path dist | Out-Null

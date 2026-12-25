@@ -71,7 +71,7 @@ $python=Join-Path $runtime "Scripts\python.exe"
 $hash=(Get-FileHash -LiteralPath $bundle).Hash
 $candidateOK=(Test-Path -LiteralPath $marker) -and ([IO.File]::ReadAllText($marker).Trim() -eq $hash) -and (Test-Path -LiteralPath $python) -and (Test-Path -LiteralPath (Join-Path $runtime "Scripts\pythonw.exe"))
 function Test-PrivateRuntime([string]$exe){
-    & $exe -B -c "import sys,struct,vosk,sounddevice,pywinauto,pythoncom,win32api,comtypes; assert sys.flags.isolated and sys.version_info[:2]==(3,12) and struct.calcsize('P')==8"
+    & $exe -B -c "import sys,struct,vosk,sounddevice,pywinauto,pythoncom,win32api,comtypes,janome; assert sys.flags.isolated and sys.version_info[:2]==(3,12) and struct.calcsize('P')==8"
     return ($LASTEXITCODE -eq 0)
 }
 $backup=$null

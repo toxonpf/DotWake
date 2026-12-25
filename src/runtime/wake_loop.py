@@ -12,7 +12,7 @@ import time
 import threading
 import atexit
 from datetime import datetime
-from dotwake import ROOT, PHRASE, model_path, valid_phrase, matches, get_phrase, make_recognizer, japanese_tokens, phrase_language, normalize_phrase
+from dotwake import ROOT, PHRASE, model_path, valid_phrase, matches, get_phrase, make_recognizer, japanese_tokens, phrase_language, normalize_phrase, japanese_reading
 
 LOG = ROOT / "wake-loop.log"
 PANEL = ROOT / "CallPanelV39.exe"
@@ -316,7 +316,9 @@ class SpeechProbe:
         self.map=None;self.next_check=0;self.seq=0
         self.history="";self.partial="";self.command="";self.decision=""
         self.decoder=None;self.decoder_model=None;self.decoder_rate=None
-        self.decoder_failed=False
+        self.decoder_failed=False;self.language=None
+    def reading(self,text):
+        return japanese_reading(text) if self.language=="ja" and text else text
     def reset_decoder(self):
         self.decoder=None;self.decoder_model=None;self.decoder_rate=None
         self.decoder_failed=False;self.partial=""
@@ -354,16 +356,16 @@ class SpeechProbe:
             if self.decoder.AcceptWaveform(data):
                 text=json.loads(self.decoder.Result()).get("text","")
                 self.partial=""
-                if text:self.history=(self.history+"\n"+text).strip()[-1200:]
+                if text:self.history=(self.history+"\n"+self.reading(text)).strip()[-1200:]
             else:
-                self.partial=json.loads(self.decoder.PartialResult()).get("partial","")[:300]
+                self.partial=self.reading(json.loads(self.decoder.PartialResult()).get("partial",""))[:300]
             self.send(mode,device,data)
         except Exception:
             self.decoder=None;self.decoder_failed=True
             self.send(mode,device,data,decision="diagnostic-error")
     def send(self,mode,device="",data=None,command=None,decision=None):
         if not self.active():return
-        if command is not None:self.command=command
+        if command is not None:self.command=self.reading(command)
         if decision is not None:self.decision=decision
         if mode=="paused":self.reset_decoder()
         try:
@@ -393,6 +395,7 @@ def listen(model, device, stopped, state=get_call_state, phrase=None, during_cal
     phrases = voice_phrases(phrase) if during_call else None
     recognizer = voice_recognizer(model, rate, phrases) if during_call else make_recognizer(model, rate, phrase)
     speech_probe.reset_decoder()
+    speech_probe.language=phrase_language(phrase)
     chunks = queue.Queue(maxsize=8)
     def callback(indata, frames, time_info, status):
         if not status:
@@ -555,6 +558,9 @@ def self_test():
     vosk.SetLogLevel(-1)
     assert valid_phrase("hey dot") and valid_phrase("привет дот") and not valid_phrase("hey дот")
     assert valid_phrase("ねえ、ドット") and valid_phrase("こんにちは") and not valid_phrase("hey ドット")
+    assert japanese_reading("日本語を話します")=="にほんごをはなします"
+    assert matches("ドット マイク を ミュート","どっと まいくをみゅーと")
+    assert not matches("ドット マイク を ミュート して","どっと まいくをみゅーと")
     assert matches("ねえ ドット", "ねえ、ドット") and not matches("ねえ ドット です", "ねえドット")
     assert not matches("ねえ [unk] ドット", "ねえドット")
     assert len({model_path("hey dot"), model_path("привет дот"), model_path("ねえドット")}) == 3

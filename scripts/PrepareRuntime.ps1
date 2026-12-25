@@ -42,7 +42,7 @@ try{
     $temp=Join-Path $cache ("runtime-"+[Guid]::NewGuid().ToString("N")+".zip")
     [IO.Compression.ZipFile]::CreateFromDirectory($stage,$temp,[IO.Compression.CompressionLevel]::Optimal,$false)
     # Test imports without involving any system interpreter or microphone.
-    & "$runtime\python.exe" -B -c "import sys,struct,vosk,sounddevice,pywinauto,pythoncom,win32api,comtypes; assert sys.flags.isolated and sys.version_info[:2]==(3,12) and struct.calcsize('P')==8; print('Private Python and dependencies verified.')"
+    & "$runtime\python.exe" -B -c "import sys,struct,vosk,sounddevice,pywinauto,pythoncom,win32api,comtypes,janome; assert sys.flags.isolated and sys.version_info[:2]==(3,12) and struct.calcsize('P')==8; print('Private Python and dependencies verified.')"
     if($LASTEXITCODE){throw "Embedded Python dependency test failed."}
     Move-Item -LiteralPath $temp -Destination (Join-Path $dist "offline-python-runtime.zip") -Force
 }finally{

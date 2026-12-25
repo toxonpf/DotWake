@@ -36,6 +36,7 @@ internal sealed class WakeSettings {
     }
     public static void TestVisibility(){using(var d=new SettingsDialog(new WakeSettings())){d.Opacity=0;d.ShowInTaskbar=false;d.StartPosition=FormStartPosition.Manual;d.Location=new Point(-30000,-30000);d.Show();d.TestVisibility();}using(var host=new Form()){host.Opacity=0;host.ShowInTaskbar=false;host.StartPosition=FormStartPosition.Manual;host.Location=new Point(-30000,-30000);var inline=new InlineSettings(new WakeSettings());host.Controls.Add(inline);host.Show();inline.TestVisibility();}}
     public static void Test(){
+        using(var slider=new VolumeSlider()){slider.Value=-3;if(slider.Value!=0)throw new Exception("Slider minimum");slider.Value=101;if(slider.Value!=100)throw new Exception("Slider maximum");slider.Value=35;if(slider.AccessibilityObject.Value!="35")throw new Exception("Slider accessibility");}
         if(!VoicePhrases.Valid("привет дот","выключи микрофон","включи микрофон")||VoicePhrases.Valid("hey dot","dot","dot")||VoicePhrases.Valid("hey dot","дот выключи микрофон","дот включи микрофон"))throw new InvalidOperationException("Voice phrase validation");
         if(!ValidPhrase("Димка, мальчик мой")||Normalize(" ДИМКА,  мальчик мой ")!="димка мальчик мой"||!ValidPhrase("hey dot")||!ValidPhrase("ねえ、ドット")||Normalize(" ねえ、ﾄﾞｯﾄ ")!="ねえ ドット"||PhraseLanguage("ねえドット")!="ja"||ValidPhrase("hey ドット")||ValidPhrase("hey дот")||ValidPhrase("1")||ValidName(" "))throw new InvalidOperationException("Settings validation");
     }
@@ -48,13 +49,42 @@ internal sealed class WakeSettings {
             using(var bmp=new Bitmap(f.Width,f.Height)){f.DrawToBitmap(bmp,new Rectangle(0,0,f.Width,f.Height));bmp.Save(Path.Combine(AppDomain.CurrentDomain.BaseDirectory,"preview-settings.png"));}
         }
     }
+    internal sealed class VolumeSlider:Control{
+        int value=35;bool dragging,hover;
+        public event EventHandler ValueChanged;
+        public int Value{get{return value;}set{int next=Math.Max(0,Math.Min(100,value));if(this.value==next)return;this.value=next;Invalidate();if(ValueChanged!=null)ValueChanged(this,EventArgs.Empty);AccessibilityNotifyClients(AccessibleEvents.ValueChange,-1);}}
+        public VolumeSlider(){SetStyle(ControlStyles.UserPaint|ControlStyles.AllPaintingInWmPaint|ControlStyles.OptimizedDoubleBuffer|ControlStyles.ResizeRedraw|ControlStyles.Selectable,true);TabStop=true;AccessibleRole=AccessibleRole.Slider;Cursor=Cursors.Hand;}
+        float StartX{get{return 10;}}float EndX{get{return Math.Max(11,Width-10);}}
+        void MoveTo(int x){Value=(int)Math.Round(100*(x-StartX)/(EndX-StartX));}
+        protected override void OnPaint(PaintEventArgs e){
+            var g=e.Graphics;g.Clear(BackColor);g.SmoothingMode=SmoothingMode.AntiAlias;
+            float y=Height/2f,x=StartX+(EndX-StartX)*Value/100f;
+            Color low=Color.FromArgb(85,81,81),high=Enabled?Color.FromArgb(237,235,234):Color.FromArgb(151,148,146);
+            using(var rail=new Pen(low,4)){rail.StartCap=rail.EndCap=LineCap.Round;g.DrawLine(rail,StartX,y,EndX,y);}
+            if(Value>0)using(var progress=new Pen(high,4)){progress.StartCap=progress.EndCap=LineCap.Round;g.DrawLine(progress,StartX,y,x,y);}
+            if(Focused||hover||dragging){using(var ring=new SolidBrush(Color.FromArgb(95,high)))g.FillEllipse(ring,x-10,y-10,20,20);}
+            using(var thumb=new SolidBrush(high))g.FillEllipse(thumb,x-6.5f,y-6.5f,13,13);
+        }
+        protected override void OnMouseDown(MouseEventArgs e){base.OnMouseDown(e);if(e.Button!=MouseButtons.Left||!Enabled)return;Focus();dragging=true;Capture=true;MoveTo(e.X);Invalidate();}
+        protected override void OnMouseMove(MouseEventArgs e){base.OnMouseMove(e);if(dragging)MoveTo(e.X);}
+        protected override void OnMouseUp(MouseEventArgs e){base.OnMouseUp(e);if(!dragging)return;MoveTo(e.X);dragging=false;Capture=false;Invalidate();}
+        protected override void OnMouseCaptureChanged(EventArgs e){base.OnMouseCaptureChanged(e);if(!Capture){dragging=false;Invalidate();}}
+        protected override void OnMouseEnter(EventArgs e){hover=true;Invalidate();base.OnMouseEnter(e);}
+        protected override void OnMouseLeave(EventArgs e){hover=false;Invalidate();base.OnMouseLeave(e);}
+        protected override void OnGotFocus(EventArgs e){Invalidate();base.OnGotFocus(e);}
+        protected override void OnLostFocus(EventArgs e){Invalidate();base.OnLostFocus(e);}
+        protected override bool IsInputKey(Keys key){Keys k=key&Keys.KeyCode;return k==Keys.Left||k==Keys.Right||k==Keys.Up||k==Keys.Down||k==Keys.Home||k==Keys.End||k==Keys.PageUp||k==Keys.PageDown||base.IsInputKey(key);}
+        protected override void OnKeyDown(KeyEventArgs e){base.OnKeyDown(e);switch(e.KeyCode){case Keys.Left:case Keys.Down:Value--;break;case Keys.Right:case Keys.Up:Value++;break;case Keys.PageDown:Value-=10;break;case Keys.PageUp:Value+=10;break;case Keys.Home:Value=0;break;case Keys.End:Value=100;break;default:return;}e.Handled=true;e.SuppressKeyPress=true;}
+        protected override AccessibleObject CreateAccessibilityInstance(){return new SliderAccessible(this);}
+        sealed class SliderAccessible:ControlAccessibleObject{readonly VolumeSlider slider;public SliderAccessible(VolumeSlider s):base(s){slider=s;}public override AccessibleRole Role{get{return AccessibleRole.Slider;}}public override string Value{get{return slider.Value.ToString();}set{int number;if(Int32.TryParse(value,out number))slider.Value=number;}}}
+    }
     sealed class SettingsDialog:Form {
         static readonly Color Bg=Color.FromArgb(32,32,32), Field=Color.FromArgb(48,48,48), Edge=Color.FromArgb(65,65,65), Ink=Color.FromArgb(244,244,244), Muted=Color.FromArgb(177,177,177);
         readonly WakeSettings value;bool english;
         readonly Label heading,subtitle,nameLabel,autoLabel,autoHint,phraseLabel,status,trayLabel,voiceLabel,voiceHint,muteLabel,unmuteLabel;
         readonly TextBox name,phrase,mutePhrase,unmutePhrase;
         readonly ToggleBox automatic,tray,voiceMic;
-        readonly QuietButton ok,cancel,language,close,update,debug;readonly Label updateStatus,volumeLabel;readonly TrackBar volume;readonly UpdateClient.ButtonFlow updates;
+        readonly QuietButton ok,cancel,language,close,update,debug;readonly Label updateStatus,volumeLabel;readonly VolumeSlider volume;readonly UpdateClient.ButtonFlow updates;
         [DllImport("user32.dll")]static extern bool ReleaseCapture();
         [DllImport("user32.dll")]static extern IntPtr SendMessage(IntPtr h,int message,IntPtr w,IntPtr l);
         string T(string ru,string en){return english?en:ru;}
@@ -75,7 +105,7 @@ internal sealed class WakeSettings {
             phraseLabel=LabelAt("",25,253,410,22,10,true,Ink);
             phrase=FieldAt(s.Phrase,25,280,410);phrase.MaxLength=100;
             status=LabelAt("",25,328,410,35,9,false,Muted);
-            trayLabel=LabelAt("",25,365,360,24,10,true,Ink);tray=new ToggleBox{Bounds=new Rectangle(392,363,42,24),Checked=s.TrayVisible,AccessibleRole=AccessibleRole.CheckButton};tray.CheckedChanged+=delegate{tray.Invalidate();};Controls.Add(tray);voiceLabel=LabelAt("",25,401,360,24,10,true,Ink);voiceMic=new ToggleBox{Bounds=new Rectangle(392,399,42,24),Checked=s.VoiceMic,AccessibleRole=AccessibleRole.CheckButton};Controls.Add(voiceMic);muteLabel=LabelAt("",25,433,200,21,10,true,Ink);unmuteLabel=LabelAt("",235,433,200,21,10,true,Ink);mutePhrase=FieldAt(s.MutePhrase,25,458,200);unmutePhrase=FieldAt(s.UnmutePhrase,235,458,200);mutePhrase.MaxLength=unmutePhrase.MaxLength=100;voiceHint=LabelAt("",25,503,410,43,9,false,Muted);volumeLabel=LabelAt("",25,542,215,23,10,true,Ink);volume=new TrackBar{Bounds=new Rectangle(242,536,193,39),Minimum=0,Maximum=100,TickStyle=TickStyle.None,Value=s.VoiceVolume,BackColor=Bg};Controls.Add(volume);volume.ValueChanged+=delegate{VolumeText();};update=ButtonAt("",25,588,266,34,false);debug=ButtonAt("",300,588,135,34,false);debug.Click+=delegate{SpeechDebugWindow.Open();};updateStatus=LabelAt("",25,625,410,24,9,false,Muted);updates=new UpdateClient.ButtonFlow(update,updateStatus,()=>english);cancel=ButtonAt("",211,662,106,34,false);cancel.DialogResult=DialogResult.Cancel;
+            trayLabel=LabelAt("",25,365,360,24,10,true,Ink);tray=new ToggleBox{Bounds=new Rectangle(392,363,42,24),Checked=s.TrayVisible,AccessibleRole=AccessibleRole.CheckButton};tray.CheckedChanged+=delegate{tray.Invalidate();};Controls.Add(tray);voiceLabel=LabelAt("",25,401,360,24,10,true,Ink);voiceMic=new ToggleBox{Bounds=new Rectangle(392,399,42,24),Checked=s.VoiceMic,AccessibleRole=AccessibleRole.CheckButton};Controls.Add(voiceMic);muteLabel=LabelAt("",25,433,200,21,10,true,Ink);unmuteLabel=LabelAt("",235,433,200,21,10,true,Ink);mutePhrase=FieldAt(s.MutePhrase,25,458,200);unmutePhrase=FieldAt(s.UnmutePhrase,235,458,200);mutePhrase.MaxLength=unmutePhrase.MaxLength=100;voiceHint=LabelAt("",25,503,410,43,9,false,Muted);volumeLabel=LabelAt("",25,542,215,23,10,true,Ink);volume=new VolumeSlider{Bounds=new Rectangle(242,536,193,39),Value=s.VoiceVolume,BackColor=Bg};Controls.Add(volume);volume.ValueChanged+=delegate{VolumeText();};update=ButtonAt("",25,588,266,34,false);debug=ButtonAt("",300,588,135,34,false);debug.Click+=delegate{SpeechDebugWindow.Open();};updateStatus=LabelAt("",25,625,410,24,9,false,Muted);updates=new UpdateClient.ButtonFlow(update,updateStatus,()=>english);cancel=ButtonAt("",211,662,106,34,false);cancel.DialogResult=DialogResult.Cancel;
             ok=ButtonAt("",326,662,109,34,true);AcceptButton=ok;CancelButton=cancel;
             string priorPhrase=phrase.Text;phrase.TextChanged+=delegate{if(VoicePhrases.Language(priorPhrase)!=VoicePhrases.Language(phrase.Text)&&VoicePhrases.AreDefaults(priorPhrase,mutePhrase.Text,unmutePhrase.Text)){var defaults=VoicePhrases.Defaults(phrase.Text);mutePhrase.Text=defaults[0];unmutePhrase.Text=defaults[1];}priorPhrase=phrase.Text;UpdateStatus();};automatic.CheckedChanged+=delegate{automatic.Invalidate();};ok.Click+=delegate{SaveValue();};
             voiceMic.CheckedChanged+=delegate{ApplyVoiceVisibility();};ApplyLanguage();ApplyVoiceVisibility();
@@ -122,7 +152,7 @@ internal sealed class WakeSettings {
         readonly Label heading,nameLabel,autoLabel,hint,phraseLabel,validation,trayLabel,voiceLabel,voiceHint,muteLabel,unmuteLabel;
         readonly TextBox name,phrase,mutePhrase,unmutePhrase;
         readonly CheckBox automatic,tray,voiceMic;
-        readonly EditorButton back,language,save,cancel,update,debug;readonly Label updateStatus,volumeLabel;readonly TrackBar volume;readonly UpdateClient.ButtonFlow updates;
+        readonly EditorButton back,language,save,cancel,update,debug;readonly Label updateStatus,volumeLabel;readonly VolumeSlider volume;readonly UpdateClient.ButtonFlow updates;
         public event Action Saved,Back;
         string T(string ru,string en){return english?en:ru;}
         public InlineSettings(WakeSettings settings){
@@ -139,7 +169,7 @@ internal sealed class WakeSettings {
             phraseLabel=Lbl("",2,157,302,20,10,true,Ink);
             phrase=Box(settings.Phrase,2,179,302,100);
             validation=Lbl("",2,220,302,27,8,false,Sub);
-            trayLabel=Lbl("",2,249,250,21,10,true,Ink);tray=new Switch{Bounds=new Rectangle(263,247,41,24),Checked=settings.TrayVisible,AccessibleRole=AccessibleRole.CheckButton};Controls.Add(tray);voiceLabel=Lbl("",2,282,250,23,10,true,Ink);voiceMic=new Switch{Bounds=new Rectangle(263,280,41,24),Checked=settings.VoiceMic,AccessibleRole=AccessibleRole.CheckButton};Controls.Add(voiceMic);muteLabel=Lbl("",2,310,302,18,9,true,Ink);mutePhrase=Box(settings.MutePhrase,2,330,302,100);unmuteLabel=Lbl("",2,369,302,18,9,true,Ink);unmutePhrase=Box(settings.UnmutePhrase,2,389,302,100);voiceHint=Lbl("",2,425,302,20,8,false,Sub);volumeLabel=Lbl("",2,446,167,24,9,true,Ink);volume=new TrackBar{Bounds=new Rectangle(169,441,135,39),Minimum=0,Maximum=100,TickStyle=TickStyle.None,Value=settings.VoiceVolume,BackColor=Surface};Controls.Add(volume);volume.ValueChanged+=delegate{VolumeText();};update=Btn("",2,489,193,34,false);debug=Btn("",202,489,102,34,false);debug.Click+=delegate{SpeechDebugWindow.Open();};updateStatus=Lbl("",2,526,302,22,8,false,Sub);updates=new UpdateClient.ButtonFlow(update,updateStatus,()=>english);cancel=Btn("",2,551,142,34,false);save=Btn("",155,551,149,34,true);
+            trayLabel=Lbl("",2,249,250,21,10,true,Ink);tray=new Switch{Bounds=new Rectangle(263,247,41,24),Checked=settings.TrayVisible,AccessibleRole=AccessibleRole.CheckButton};Controls.Add(tray);voiceLabel=Lbl("",2,282,250,23,10,true,Ink);voiceMic=new Switch{Bounds=new Rectangle(263,280,41,24),Checked=settings.VoiceMic,AccessibleRole=AccessibleRole.CheckButton};Controls.Add(voiceMic);muteLabel=Lbl("",2,310,302,18,9,true,Ink);mutePhrase=Box(settings.MutePhrase,2,330,302,100);unmuteLabel=Lbl("",2,369,302,18,9,true,Ink);unmutePhrase=Box(settings.UnmutePhrase,2,389,302,100);voiceHint=Lbl("",2,425,302,20,8,false,Sub);volumeLabel=Lbl("",2,446,167,24,9,true,Ink);volume=new VolumeSlider{Bounds=new Rectangle(169,441,135,39),Value=settings.VoiceVolume,BackColor=Surface};Controls.Add(volume);volume.ValueChanged+=delegate{VolumeText();};update=Btn("",2,489,193,34,false);debug=Btn("",202,489,102,34,false);debug.Click+=delegate{SpeechDebugWindow.Open();};updateStatus=Lbl("",2,526,302,22,8,false,Sub);updates=new UpdateClient.ButtonFlow(update,updateStatus,()=>english);cancel=Btn("",2,551,142,34,false);save=Btn("",155,551,149,34,true);
             string priorPhrase=phrase.Text;phrase.TextChanged+=delegate{if(VoicePhrases.Language(priorPhrase)!=VoicePhrases.Language(phrase.Text)&&VoicePhrases.AreDefaults(priorPhrase,mutePhrase.Text,unmutePhrase.Text)){var defaults=VoicePhrases.Defaults(phrase.Text);mutePhrase.Text=defaults[0];unmutePhrase.Text=defaults[1];}priorPhrase=phrase.Text;ValidateHint();};cancel.Click+=delegate{if(Back!=null)Back();};save.Click+=delegate{SaveNow();};
             voiceMic.CheckedChanged+=delegate{ApplyVoiceVisibility();};Localize();ApplyVoiceVisibility();
         }

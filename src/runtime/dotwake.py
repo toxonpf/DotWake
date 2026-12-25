@@ -39,6 +39,38 @@ def model_path(phrase):
     return ROOT / MODELS[phrase_language(phrase) or 'en']
 
 
+_KANJI = re.compile(r"[㐀-䶿一-鿿々〆]")
+_japanese_tokenizer=None
+
+def katakana_to_hiragana(text):
+    # NFKC resolves half-width kana; NFD handles uncommon voiced katakana.
+    text=unicodedata.normalize("NFD",unicodedata.normalize("NFKC",text))
+    return unicodedata.normalize("NFC","".join(chr(ord(c)-0x60) if 0x30a1<=ord(c)<=0x30f6 or 0x30fd<=ord(c)<=0x30fe else c for c in text))
+
+def japanese_reading(text,strict=False):
+    """Convert recognized Japanese to hiragana using the local dictionary.
+    Unknown kanji are labeled, never given an invented pronunciation."""
+    global _japanese_tokenizer
+    text="".join(unicodedata.normalize("NFKC",text).split())
+    if not text:return ""
+    if "[unk]" in text:
+        if strict:return None
+        return "".join("［ふめい］" if part=="[unk]" else japanese_reading(part) for part in re.split(r"(\[unk\])",text))
+    if not _KANJI.search(text):
+        return katakana_to_hiragana(text)
+    if _japanese_tokenizer is None:
+        from janome.tokenizer import Tokenizer
+        _japanese_tokenizer=Tokenizer()
+    pieces=[]
+    for token in _japanese_tokenizer.tokenize(text):
+        reading=token.reading if token.reading and token.reading!="*" else token.surface
+        kana=katakana_to_hiragana(reading)
+        if _KANJI.search(kana):
+            if strict:return None
+            kana="［よみふめい］"
+        pieces.append(kana)
+    return "".join(pieces)
+
 def japanese_tokens(model, phrase):
     # Japanese does not delimit its words with spaces. Use the model's own vocabulary
     # to segment the full phrase rather than feed it an unknown compound token.
@@ -77,7 +109,10 @@ def matches(text, phrase=None):
     phrase = get_phrase() if phrase is None else normalize_phrase(phrase)
     heard = normalize_phrase(text)
     if phrase_language(phrase) == 'ja':
-        return ''.join(heard.split()) == ''.join(phrase.split())
+        if "[unk]" in heard:return False
+        if ''.join(heard.split()) == ''.join(phrase.split()):return True
+        a,b=japanese_reading(heard,strict=True),japanese_reading(phrase,strict=True)
+        return a is not None and b is not None and a==b
     return heard == phrase
 
 def main():
