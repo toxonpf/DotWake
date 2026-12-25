@@ -19,14 +19,14 @@ static class DotWakeTray {
  static bool OwnHelper(Process p){try{string path=Path.GetFullPath(p.MainModule.FileName);return String.Equals(Path.GetDirectoryName(path),Root,StringComparison.OrdinalIgnoreCase);}catch{return false;}}
  sealed class TrayContext:ApplicationContext{
   readonly Process owner;readonly bool preview;readonly NotifyIcon icon;readonly ContextMenuStrip menu=new ContextMenuStrip();
-  readonly ToolStripMenuItem status=new ToolStripMenuItem(),settings=new ToolStripMenuItem(),calibrate=new ToolStripMenuItem(),debug=new ToolStripMenuItem(),openPanel=new ToolStripMenuItem(),quit=new ToolStripMenuItem();
-  readonly Timer timer=new Timer{Interval=1000};bool exiting,closed;DateTime stopAt;bool english;
+  readonly ToolStripMenuItem status=new ToolStripMenuItem(),settings=new ToolStripMenuItem(),updateNotice=new ToolStripMenuItem(),calibrate=new ToolStripMenuItem(),debug=new ToolStripMenuItem(),openPanel=new ToolStripMenuItem(),quit=new ToolStripMenuItem();
+  readonly Timer timer=new Timer{Interval=1000};volatile bool exiting,closed;DateTime stopAt;bool english;volatile string availableUpdate;bool notified;
   string T(string ru,string en){return english?en:ru;}
   public TrayContext(Process listener,bool demo){
    owner=listener;preview=demo;english=WakeSettings.PhraseLanguage(WakeSettings.Read().Phrase)!="ru";
    menu.BackColor=Color.FromArgb(32,32,32);menu.ForeColor=Color.FromArgb(244,244,244);menu.ShowImageMargin=false;menu.RenderMode=ToolStripRenderMode.Professional;menu.Renderer=new TrayRenderer();
-   status.Enabled=false;menu.Items.Add(status);menu.Items.Add(new ToolStripSeparator());menu.Items.Add(settings);menu.Items.Add(calibrate);menu.Items.Add(debug);menu.Items.Add(openPanel);menu.Items.Add(new ToolStripSeparator());menu.Items.Add(quit);
-   settings.Click+=delegate{if(!preview)Launch("CallPanelV39.exe","--settings");};
+   status.Enabled=false;menu.Items.Add(status);menu.Items.Add(new ToolStripSeparator());menu.Items.Add(settings);menu.Items.Add(updateNotice);updateNotice.Visible=false;menu.Items.Add(calibrate);menu.Items.Add(debug);menu.Items.Add(openPanel);menu.Items.Add(new ToolStripSeparator());menu.Items.Add(quit);
+   settings.Click+=delegate{if(!preview)Launch("CallPanelV39.exe","--settings");};updateNotice.Click+=delegate{if(!preview)Launch("CallPanelV39.exe","--settings");};
    calibrate.Click+=delegate{if(!preview)Launch("powershell.exe","-NoProfile -STA -WindowStyle Hidden -ExecutionPolicy Bypass -File \""+Path.Combine(Root,"CallButton.ps1")+"\" -Mode Calibrate -Language "+(english?"en":"ru"));};
    debug.Click+=delegate{if(!preview)Launch("CallPanelV39.exe","--debug");};
    openPanel.Click+=delegate{if(!preview)Launch("CallPanelV39.exe","--initiated");};
@@ -34,7 +34,14 @@ static class DotWakeTray {
    menu.Opening+=delegate{RefreshLabels();};
    icon=new NotifyIcon{Icon=Icon.ExtractAssociatedIcon(Application.ExecutablePath),Visible=true,ContextMenuStrip=menu};
    icon.DoubleClick+=delegate{if(!exiting&&!preview)Launch("CallPanelV39.exe","--settings");};
-   RefreshLabels();timer.Tick+=delegate{Tick();};timer.Start();
+   icon.BalloonTipClicked+=delegate{if(!preview&&!exiting)Launch("CallPanelV39.exe","--settings");};RefreshLabels();timer.Tick+=delegate{Tick();};timer.Start();
+   if(!preview)ThreadPool.QueueUserWorkItem(delegate{
+    for(int attempt=0;attempt<2&&!closed&&!exiting;attempt++){
+     try{availableUpdate=UpdateClient.CheckAtStartup(Root);break;}
+     catch{if(attempt==0)for(int i=0;i<15&&!closed&&!exiting;i++)Thread.Sleep(1000);}
+    }
+   });
+
   }
   void RefreshLabels(){
    var current=WakeSettings.Read();english=WakeSettings.PhraseLanguage(current.Phrase)!="ru";if(icon.Visible!=(preview||current.TrayVisible))icon.Visible=preview||current.TrayVisible;
@@ -43,6 +50,8 @@ static class DotWakeTray {
    string label="DotWake · "+state;if(status.Text!=label)status.Text=label;string tip=label.Length<=63?label:label.Substring(0,63);if(icon.Text!=tip)icon.Text=tip;
    settings.Text=T("Настройки","Settings");calibrate.Text=T("Калибровка кнопки","Calibrate call button");debug.Text=T("Диагностика речи","Speech diagnostics");openPanel.Text=T("Открыть панель","Open panel");quit.Text=T("Завершить DotWake","Quit DotWake");
    settings.Enabled=calibrate.Enabled=debug.Enabled=openPanel.Enabled=quit.Enabled=!exiting;
+   string tag=availableUpdate;updateNotice.Visible=!String.IsNullOrEmpty(tag);updateNotice.Text=T("Доступно обновление ","Update available ")+tag;
+   if(!notified&&!exiting&&icon.Visible&&!String.IsNullOrEmpty(tag)){notified=true;icon.ShowBalloonTip(5000,"DotWake "+tag,T("Доступна новая версия. Открой настройки, вкладка «Приложение».","A new version is available. Open Settings, App tab."),ToolTipIcon.Info);}
   }
   void Launch(string exe,string args){
    try{Process.Start(new ProcessStartInfo{FileName=exe=="powershell.exe"?exe:Path.Combine(Root,exe),Arguments=args,UseShellExecute=false,CreateNoWindow=true,WorkingDirectory=Root});}

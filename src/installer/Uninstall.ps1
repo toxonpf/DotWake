@@ -6,7 +6,7 @@ $root=[IO.Path]::GetFullPath($PSScriptRoot).TrimEnd('\')
 $marker=Join-Path $root '.dotwake-install'
 $parent=Split-Path -Parent $root
 $installRoot=if((Split-Path -Leaf $root) -eq 'app' -and (Test-Path -LiteralPath (Join-Path $parent '.dotwake-install'))){$parent}else{$root}
-$knownFiles=@('version.txt','BackgroundCall.py','CallControlActionV7.py','CallButton.ps1','dotwake.py','wake_loop.py','WakeBackground.pyw','ReconnectBackground.py','RecoverCallWindow.py','requirements.txt','Panel.cmd','PanelPreview.cmd','PanelStart.cmd','WakeLoop.cmd','StopWake.cmd','Calibrate.cmd','Settings.cmd','CallPanelV39.exe','DotWakeTray.exe','DotWakeListener.exe','tray-status.txt','tray-status.tmp','wake-loop.log','CallPanelV38.exe','HiddenCallControl.exe','ParkChatWindow.exe','WakeRefreshTransparentV2.exe','WakeState.exe','README.md','THIRD-PARTY-NOTICES.md','VOSK-LICENSE.txt','autostart-requested','panel-action.txt','Uninstall.ps1')
+$knownFiles=@('version.txt','BackgroundCall.py','CallControlActionV7.py','CallButton.ps1','dotwake.py','wake_loop.py','WakeBackground.pyw','ReconnectBackground.py','RecoverCallWindow.py','requirements.txt','Panel.cmd','PanelPreview.cmd','PanelStart.cmd','WakeLoop.cmd','StopWake.cmd','Calibrate.cmd','Settings.cmd','CallPanelV39.exe','DotWakeTray.exe','DotWakeListener.exe','tray-status.txt','tray-status.tmp','update-available.txt','wake-loop.log','CallPanelV38.exe','HiddenCallControl.exe','ParkChatWindow.exe','WakeRefreshTransparentV2.exe','WakeState.exe','README.md','THIRD-PARTY-NOTICES.md','VOSK-LICENSE.txt','autostart-requested','panel-action.txt','Uninstall.ps1')
 $knownDirs=@('.venv','vosk-model-small-en-us-0.15','vosk-model-small-ru-0.22','vosk-model-small-ja-0.22','runtime-state','diagnostics','__pycache__')
 function Assert-InstallRoot {
     if($root -eq [IO.Path]::GetPathRoot($root).TrimEnd('\') -or !(Test-Path -LiteralPath $marker -PathType Leaf)){throw (T 'Не найдена корректная установка DotWake.' 'A valid DotWake installation was not found.')}
@@ -41,7 +41,7 @@ function Remove-ShortcutIfOwned([string]$path) {
 }
 function Invoke-Uninstall([bool]$keep) {
     Assert-InstallRoot
-    foreach($name in $knownDirs+$knownFiles+@('settings.txt','call-button.json','tray-visible.txt','voice-mic.txt','voice-volume.txt')){
+    foreach($name in $knownDirs+$knownFiles+@('settings.txt','call-button.json','tray-visible.txt','voice-mic.txt','voice-volume.txt','microphone.json','update-check.txt')){
         $path=Join-Path $root $name;if(Test-Path -LiteralPath $path){Assert-OwnedTree $path}
     }
     foreach($watcher in @(Get-Process -Name DotWake -ErrorAction SilentlyContinue|Where-Object {$_.Path -ieq (Join-Path $installRoot "DotWake.exe")})){Stop-Process -InputObject $watcher -Force;if(!$watcher.WaitForExit(5000)){throw "DotWake startup launcher did not stop."}}
@@ -51,7 +51,7 @@ function Invoke-Uninstall([bool]$keep) {
     foreach($process in $processes){Stop-Process -Id $process.Id -ErrorAction Stop;if(!$process.WaitForExit(10000)){throw 'DotWake did not stop.'}}
     foreach($name in $knownDirs){Remove-OwnedFolder $name}
     foreach($name in $knownFiles|Where-Object {$_ -ne 'Uninstall.ps1'}){Remove-OwnedFile $name}
-    if(!$keep){Remove-OwnedFile 'settings.txt';Remove-OwnedFile 'call-button.json';Remove-OwnedFile 'tray-visible.txt';Remove-OwnedFile 'voice-mic.txt';Remove-OwnedFile 'voice-volume.txt'}
+    if(!$keep){Remove-OwnedFile 'settings.txt';Remove-OwnedFile 'call-button.json';Remove-OwnedFile 'tray-visible.txt';Remove-OwnedFile 'voice-mic.txt';Remove-OwnedFile 'voice-volume.txt';Remove-OwnedFile 'microphone.json';Remove-OwnedFile 'update-check.txt'}
     $menu=Join-Path ([Environment]::GetFolderPath('Programs')) 'DotWake'
     foreach($n in 'Settings.lnk','Panel.lnk','Calibrate.lnk','Start listener.lnk','Stop listener.lnk','Uninstall.lnk'){Remove-ShortcutIfOwned (Join-Path $menu $n)}
     Remove-ShortcutIfOwned (Join-Path ([Environment]::GetFolderPath('Startup')) 'DotWake.lnk')

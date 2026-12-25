@@ -46,7 +46,7 @@ if($Update){
 Write-Output "STAGE|1"
 New-Item -ItemType Directory -Path $Destination -Force | Out-Null
 $files=@("version.txt","Uninstall.ps1","BackgroundCall.py","CallControlActionV7.py","CallButton.ps1","dotwake.py","wake_loop.py","WakeBackground.pyw","ReconnectBackground.py","RecoverCallWindow.py","requirements.txt","Panel.cmd","PanelPreview.cmd","PanelStart.cmd","WakeLoop.cmd","StopWake.cmd","Calibrate.cmd","Settings.cmd","CallPanelV39.exe","DotWakeListener.exe","DotWakeTray.exe","HiddenCallControl.exe","ParkChatWindow.exe","WakeRefreshTransparentV2.exe","WakeState.exe","README.md","THIRD-PARTY-NOTICES.md")
-$restoreFiles=$files+@(".dotwake-install","settings.txt","voice-mic.txt","voice-volume.txt","tray-visible.txt","call-button.json","runtime-state\SetActivity.ps1","VOSK-LICENSE.txt","autostart-requested")
+$restoreFiles=$files+@(".dotwake-install","settings.txt","voice-mic.txt","voice-volume.txt","microphone.json","update-check.txt","tray-visible.txt","call-button.json","runtime-state\SetActivity.ps1","VOSK-LICENSE.txt","autostart-requested")
 if($Update){
     $rollback=Join-Path $Destination (".update-backup-"+[Guid]::NewGuid().ToString("N"))
     New-Item -ItemType Directory -Path $rollback | Out-Null

@@ -15,14 +15,14 @@ if($version -notmatch '^(\d+\.\d+\.\d+)(-beta)?$'){throw "Invalid version"}
 $versionSource=Join-Path (Get-Location) "dist\DotWakeVersion.cs"
 [IO.File]::WriteAllText($versionSource,'using System.Reflection; [assembly: AssemblyFileVersion("'+$Matches[1]+'.0")] [assembly: AssemblyInformationalVersion("'+$version+'")]')
 $base=@("/nologo","/codepage:65001","/platform:x64","/optimize+","/r:System.dll","/r:System.Core.dll")
-& $csc @base @uia /target:winexe /win32icon:src\windows\DotWake.ico /define:DOTWAKE_PANEL "/out:$stage\CallPanelV39.exe" /r:System.Drawing.dll /r:System.Windows.Forms.dll /r:System.Web.Extensions.dll src\windows\SpeechDebugWindow.cs src\windows\UpdateClient.cs src\windows\CallPanel.cs src\windows\CompanionArt.cs src\windows\WakeSettings.cs src\windows\StartupOptions.cs src\windows\VoicePhrases.cs src\windows\CallAudioState.cs $metadata $versionSource
+& $csc @base @uia /target:winexe /win32icon:src\windows\DotWake.ico /define:DOTWAKE_PANEL "/out:$stage\CallPanelV39.exe" /r:System.Drawing.dll /r:System.Windows.Forms.dll /r:System.Web.Extensions.dll src\windows\SpeechDebugWindow.cs src\windows\UpdateClient.cs src\windows\CallPanel.cs src\windows\CompanionArt.cs src\windows\WakeSettings.cs src\windows\AudioInput.cs src\windows\StartupOptions.cs src\windows\VoicePhrases.cs src\windows\CallAudioState.cs $metadata $versionSource
 if($LASTEXITCODE){throw "Panel build failed"}
 foreach($helper in "HiddenCallControl","ParkChatWindow","WakeRefreshTransparentV2","WakeState"){
     $role=@{HiddenCallControl="CONTROL";ParkChatWindow="PARK";WakeRefreshTransparentV2="REFRESH";WakeState="STATE"}[$helper]
     & $csc @base @uia /target:exe /win32icon:src\windows\DotWake.ico "/define:DOTWAKE_$role" "/out:$stage\$helper.exe" "src\windows\$helper.cs" $metadata $versionSource
     if($LASTEXITCODE){throw "$helper build failed"}
 }
-& $csc @base /target:winexe /win32icon:src\windows\DotWake.ico /define:DOTWAKE_TRAY "/out:$stage\DotWakeTray.exe" /r:System.Drawing.dll /r:System.Windows.Forms.dll /r:System.Web.Extensions.dll src\windows\SpeechDebugWindow.cs src\windows\UpdateClient.cs src\windows\DotWakeTray.cs src\windows\WakeSettings.cs src\windows\StartupOptions.cs src\windows\VoicePhrases.cs $metadata $versionSource
+& $csc @base /target:winexe /win32icon:src\windows\DotWake.ico /define:DOTWAKE_TRAY "/out:$stage\DotWakeTray.exe" /r:System.Drawing.dll /r:System.Windows.Forms.dll /r:System.Web.Extensions.dll src\windows\SpeechDebugWindow.cs src\windows\UpdateClient.cs src\windows\DotWakeTray.cs src\windows\WakeSettings.cs src\windows\AudioInput.cs src\windows\StartupOptions.cs src\windows\VoicePhrases.cs $metadata $versionSource
 if($LASTEXITCODE){throw "Tray build failed"}
 
 & $csc @base /target:winexe /win32icon:src\windows\DotWake.ico "/out:$stage\DotWake.exe" /r:System.Windows.Forms.dll src\windows\DotWakeLauncher.cs src\windows\StartupOptions.cs $metadata $versionSource

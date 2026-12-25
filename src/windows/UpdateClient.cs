@@ -61,6 +61,17 @@ internal static class UpdateClient {
             return SelectRelease(Encoding.UTF8.GetString(memory.ToArray()),Current(root));
         }
     }
+    static string AppFolder(string root){string app=Path.Combine(root,"app");return File.Exists(Path.Combine(app,"version.txt"))?app:root;}
+    static string StartupCache(string root){return Path.Combine(AppFolder(root),"update-available.txt");}
+    internal static bool StartupEnabled(string root){try{return File.ReadAllText(Path.Combine(AppFolder(root),"update-check.txt")).Trim()!="0";}catch{return true;}}
+    internal static string CachedTag(string root){try{string tag=File.ReadAllText(StartupCache(root)).Trim();return Newer(tag,Current(root))?tag:null;}catch{return null;}}
+    internal static string CheckAtStartup(string root,Func<string,Release> check=null){
+        if(!StartupEnabled(root))return null;
+        Release release=check==null?Check(root):check(root);
+        string tag=release!=null&&Newer(release.Tag,Current(root))?release.Tag:null;
+        try{string path=StartupCache(root);if(tag!=null)File.WriteAllText(path,tag,new UTF8Encoding(false));else if(File.Exists(path))File.Delete(path);}catch{}
+        return tag;
+    }
     internal static void Verify(string file,Release r){
         if(new FileInfo(file).Length!=r.Size)throw new InvalidDataException("Installer size mismatch");
         using(var stream=File.OpenRead(file))using(var sha=SHA256.Create()){
@@ -88,14 +99,15 @@ internal static class UpdateClient {
             button=b;status=label;english=en;string baseDir=AppDomain.CurrentDomain.BaseDirectory.TrimEnd(Path.DirectorySeparatorChar);string parent=Path.GetDirectoryName(baseDir);root=Path.GetFileName(baseDir).Equals("app",StringComparison.OrdinalIgnoreCase)&&File.Exists(Path.Combine(parent,".dotwake-install"))?parent:baseDir;button.Click+=delegate{Click();};Refresh();
         }
         string T(string ru,string en){return english()?en:ru;}
-        internal void Refresh(){if(busy)return;button.Text=available==null?T("Проверить обновления","Check for updates"):T("Установить ","Install ")+available.Tag;button.AccessibleName=button.Text;try{status.Text="DotWake "+Current(root);}catch{status.Text=T("Версия не определена","Version unavailable");}}
+        internal void Refresh(){if(busy)return;string tag=available!=null?available.Tag:CachedTag(root);button.Text=tag==null?T("Проверить обновления","Check for updates"):T("Установить ","Install ")+tag;button.AccessibleName=button.Text;try{status.Text=tag==null?"DotWake "+Current(root):T("Доступна ","Available ")+tag;}catch{status.Text=T("Версия не определена","Version unavailable");}}
         void Post(Action a){try{if(!button.IsDisposed&&button.IsHandleCreated)button.BeginInvoke(a);}catch{}}
         void Click(){
             if(busy)return;busy=true;button.Enabled=false;
             if(available==null){
+                string requested=CachedTag(root);
                 status.Text=T("Проверяем GitHub…","Checking GitHub…");
                 Task.Factory.StartNew(delegate{
-                    try{var release=Check(root);Post(delegate{available=release;busy=false;button.Enabled=true;Refresh();status.Text=release==null?T("Установлена актуальная версия","You’re up to date"):T("Доступна ","Available ")+release.Tag;});}
+                    try{var release=Check(root);if(release==null){try{File.Delete(StartupCache(root));}catch{}}Post(delegate{available=release;busy=false;button.Enabled=true;Refresh();status.Text=release==null?T("Установлена актуальная версия","You’re up to date"):T("Доступна ","Available ")+release.Tag;if(release!=null&&requested==release.Tag)Click();});}
                     catch(Exception ex){Post(delegate{busy=false;button.Enabled=true;Refresh();status.Text=T("Не удалось проверить обновления","Could not check for updates");status.AccessibleDescription=ex.Message;});}
                 });return;
             }
@@ -114,6 +126,7 @@ internal static class UpdateClient {
         }
     }
     internal static void Test(){
+        string folder=Path.Combine(Path.GetTempPath(),"DotWake-update-check-"+Guid.NewGuid().ToString("N"));Directory.CreateDirectory(folder);try{File.WriteAllText(Path.Combine(folder,"version.txt"),"0.1.0-beta");int calls=0;Func<string,Release> fake=delegate{calls++;return new Release{Tag="v0.1.1-beta"};};if(CheckAtStartup(folder,fake)!="v0.1.1-beta"||CachedTag(folder)!="v0.1.1-beta"||calls!=1)throw new Exception("Startup check failed");File.WriteAllText(Path.Combine(folder,"update-check.txt"),"0");if(CheckAtStartup(folder,fake)!=null||calls!=1)throw new Exception("Disabled startup check ran");File.WriteAllText(Path.Combine(folder,"update-check.txt"),"1");if(CheckAtStartup(folder,delegate{return null;})!=null||CachedTag(folder)!=null)throw new Exception("Stale release cache");}finally{foreach(string name in new[]{"version.txt","update-check.txt","update-available.txt"})if(File.Exists(Path.Combine(folder,name)))File.Delete(Path.Combine(folder,name));Directory.Delete(folder);}
         if(!Newer("v0.1.10-beta","0.1.9-beta")||Newer("v0.1.9-beta","0.1.10-beta")||!Newer("v0.1.10","0.1.10-beta")||Newer("v0.1.10-beta","0.1.10"))throw new Exception("Version comparison");
         var json="[{\"tag_name\":\"v0.2.0-beta\",\"draft\":true},{\"tag_name\":\"v0.1.11-beta\",\"draft\":false,\"assets\":[{\"name\":\"DotWake-Setup.exe\",\"state\":\"uploaded\",\"browser_download_url\":\"https://github.com/toxonpf/DotWake/releases/download/v0.1.11-beta/DotWake-Setup.exe\",\"digest\":\"sha256:"+new string('a',64)+"\",\"size\":12345}]}]";
         var release=SelectRelease(json,"0.1.10-beta");if(release==null||release.Tag!="v0.1.11-beta"||SelectRelease(json,"0.1.11-beta")!=null)throw new Exception("Release selection");

@@ -386,7 +386,108 @@ class SpeechProbe:
 speech_probe=SpeechProbe()
 atexit.register(speech_probe.close)
 
-def listen(model, device, stopped, state=get_call_state, phrase=None, during_call=False):
+MIC_CONFIG = ROOT / "microphone.json"
+
+
+def microphone_choice():
+    if not MIC_CONFIG.exists():
+        return None
+    data = json.loads(MIC_CONFIG.read_text(encoding="utf-8-sig"))
+    if data is None:
+        return None
+    if not isinstance(data, dict) or not {"name", "hostapi"} <= set(data) or set(data) - {"name", "hostapi", "fallback"} or not all(isinstance(data[key], str) and data[key] for key in ("name", "hostapi")) or not isinstance(data.get("fallback", False), bool):
+        raise ValueError("Invalid microphone selection")
+    return {"name": data["name"], "hostapi": data["hostapi"], "fallback": data.get("fallback", False)}
+
+
+def input_rows(devices, apis):
+    rows = [{"name": d["name"], "hostapi": apis[d["hostapi"]]["name"], "index": d["index"]} for d in devices if d["max_input_channels"] > 0]
+    # Prefer full Windows endpoint names, not repeated legacy driver aliases.
+    for api in ("Windows WASAPI", "Windows DirectSound", "MME"):
+        group = [r for r in rows if r["hostapi"] == api]
+        if group:
+            rows = group
+            break
+    return [r for r in rows if sum(x["name"] == r["name"] and x["hostapi"] == r["hostapi"] for x in rows) == 1]
+
+
+class UnavailableInput(RuntimeError):
+    pass
+
+
+def resolve_input(choice, devices, apis):
+    if choice is None:
+        return None
+    candidates = [d["index"] for d in devices if d["max_input_channels"] > 0 and d["name"] == choice["name"] and apis[d["hostapi"]]["name"] == choice["hostapi"]]
+    if len(candidates) != 1:
+        raise UnavailableInput("Selected microphone unavailable or ambiguous")
+    return candidates[0]
+
+
+def list_inputs():
+    import sounddevice as sd
+    try:
+        default_name = sd.query_devices(None, "input")["name"]
+    except Exception:
+        default_name = ""
+    return {"default": default_name, "devices": input_rows(sd.query_devices(), sd.query_hostapis())}
+
+
+def refresh_audio_devices():
+    # sounddevice 0.5.6 caches PortAudio endpoints; refresh only after its stream is closed.
+    import sounddevice as sd
+    if sd._initialized:
+        sd._terminate()
+    sd._initialize()
+
+
+def test_inputs():
+    apis = [{"name": "MME"}, {"name": "Windows WASAPI"}]
+    devices = [{"index": 1, "name": "Mic", "hostapi": 0, "max_input_channels": 1},
+               {"index": 4, "name": "Mic", "hostapi": 1, "max_input_channels": 2},
+               {"index": 6, "name": "Speaker", "hostapi": 1, "max_input_channels": 0}]
+    choice = {"name": "Mic", "hostapi": "Windows WASAPI"}
+    assert resolve_input(choice, devices, apis) == 4
+    devices[1]["index"] = 99
+    assert resolve_input(choice, devices, apis) == 99
+    assert resolve_input(None, devices, apis) is None
+    assert input_rows(devices, apis)[0]["index"] == 99
+    for bad in (devices[:1], devices + [dict(devices[1], index=100)]):
+        try:
+            resolve_input(choice, bad, apis)
+        except RuntimeError:
+            pass
+        else:
+            raise AssertionError("Missing or ambiguous microphone must not open another input")
+    class FakeAudio:
+        class PortAudioError(Exception):
+            pass
+        def query_devices(self):
+            return devices[:1]
+        def query_hostapis(self):
+            return apis
+    calls, refreshed = [], []
+    def receive(model, index, stopped, **options):
+        calls.append((index, options.get("fallback", False)))
+        return "retry-primary"
+    fake = FakeAudio()
+    try:
+        listen_with_fallback(None,None,lambda:False,"hey dot",False,choice,fake,receive,lambda:refreshed.append(True),lambda _:None)
+    except UnavailableInput:
+        pass
+    else:
+        raise AssertionError("Fallback must be disabled by default")
+    assert not calls and not refreshed
+    enabled = dict(choice, fallback=True)
+    result = listen_with_fallback(None,None,lambda:False,"hey dot",False,enabled,fake,receive,lambda:refreshed.append(True),lambda _:None)
+    assert result == "retry-primary" and calls == [(None,True)] and refreshed == [True]
+    fake.query_devices = lambda: devices
+    calls.clear()
+    result = listen_with_fallback(None,None,lambda:False,"hey dot",False,enabled,fake,receive,lambda:refreshed.append(True),lambda _:None)
+    assert calls == [(99,False)]
+
+
+def listen(model, device, stopped, state=get_call_state, phrase=None, during_call=False, choice=None, watch_device=True, fallback=False):
     import vosk
     import sounddevice as sd
     info = sd.query_devices(device, "input")
@@ -403,11 +504,16 @@ def listen(model, device, stopped, state=get_call_state, phrase=None, during_cal
             except queue.Full: pass
     note("Ожидание фразы. Микрофон: " + str(info["name"]) + ". Аудио не сохраняется.")
     next_check = time.monotonic() + 1.5
-    with sd.RawInputStream(samplerate=rate, blocksize=max(4000,rate//5),device=device,channels=1,dtype="int16",callback=callback):
+    retry_primary = time.monotonic() + 15 if fallback else float("inf")
+    with sd.RawInputStream(samplerate=rate, blocksize=max(4000,rate//5),device=device,channels=1,dtype="int16",callback=callback) as stream:
+        last_audio=time.monotonic()
         tray_state("call" if during_call else "listening")
         while not stopped():
             if time.monotonic() >= next_check:
+                if not stream.active: raise UnavailableInput("Microphone stream stopped")
                 if get_phrase() != phrase: return "settings-changed"
+                if watch_device and microphone_choice() != choice: return "device-changed"
+                if time.monotonic() >= retry_primary: return "retry-primary"
                 current=state()
                 if during_call:
                     if current in ("ready","missing") or not voice_enabled() or voice_phrases(phrase)!=phrases: return "suspend"
@@ -415,7 +521,10 @@ def listen(model, device, stopped, state=get_call_state, phrase=None, during_cal
                     return "suspend"
                 next_check=time.monotonic()+1.5
             try: data=chunks.get(timeout=0.25)
-            except queue.Empty: continue
+            except queue.Empty:
+                if time.monotonic()-last_audio>5: raise UnavailableInput("Microphone stopped providing frames")
+                continue
+            last_audio=time.monotonic()
             finished=recognizer.AcceptWaveform(data)
             result=json.loads(recognizer.Result()).get("text","") if finished else ""
             # The control recognizer is evaluated first. Free-form speech is only for the viewer.
@@ -444,6 +553,18 @@ def listen(model, device, stopped, state=get_call_state, phrase=None, during_cal
 
     return "stop"
 
+def listen_with_fallback(model, device, stopped, phrase, during_call, choice, sd, receive=listen, refresh=refresh_audio_devices, log=note):
+    try:
+        selected=resolve_input(choice,sd.query_devices(),sd.query_hostapis()) if device is None else device
+        return receive(model,selected,stopped,phrase=phrase,during_call=during_call,choice=choice,watch_device=device is None)
+    except (UnavailableInput, sd.PortAudioError):
+        if not choice or not choice.get("fallback") or stopped():
+            raise
+        # Explicit opt-in only: fall back to the system default, then retry the preferred input.
+        log("Основной микрофон недоступен. Используется резервный системный вход.")
+        refresh()
+        return receive(model,None,stopped,phrase=phrase,during_call=during_call,choice=choice,fallback=True)
+
 def loop(stopped, device=None):
     import vosk
     if not (ROOT/"call-button.json").is_file() or not PANEL.is_file():
@@ -470,11 +591,17 @@ def loop(stopped, device=None):
                 model=None; loaded_path=None
                 tray_state("starting")
                 model=vosk.Model(str(target_path)); loaded_path=target_path
-            result=listen(model,device,stopped,phrase=phrase,during_call=during_call)
+            import sounddevice as sd
+            choice=microphone_choice() if device is None else None
+            result=listen_with_fallback(model,device,stopped,phrase,during_call,choice,sd)
+            if result in ("device-changed","retry-primary"): refresh_audio_devices()
         except Exception as exc:
             tray_state("error")
             speech_probe.send("paused")
             note("Микрофон недоступен: "+type(exc).__name__+". Повтор через 5 сек.")
+            if device is None:
+                try: refresh_audio_devices()
+                except Exception: pass
             for _ in range(10):
                 if stopped():break
                 time.sleep(.5)
@@ -547,6 +674,7 @@ def loop(stopped, device=None):
     note("Голосовой помощник остановлен.")
 
 def self_test():
+    test_inputs()
     assert matches("Hey dot", PHRASE)
     assert not matches("Hey", PHRASE)
     a=iter(["active","unknown","ready"])
@@ -581,9 +709,13 @@ def main():
     args.add_argument("--self-test",action="store_true")
     args.add_argument("--stop",action="store_true")
     args.add_argument("--probe",action="store_true")
+    args.add_argument("--list-inputs",action="store_true")
+    args.add_argument("--test-inputs",action="store_true")
     args.add_argument("--device",type=int)
     args=args.parse_args()
     if args.self_test:self_test();return 0
+    if args.test_inputs:test_inputs();print("Microphone selection OK");return 0
+    if args.list_inputs:print(json.dumps(list_inputs(),ensure_ascii=False));return 0
     if args.probe:print(get_call_state());return 0
     if args.stop:
         h=kernel.OpenEventW(0x2,False,STOP_EVENT)
