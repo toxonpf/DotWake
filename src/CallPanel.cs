@@ -94,11 +94,14 @@ internal sealed class CallPanel : Form {
     }
     void DrawDefaultAvatar(Graphics g){
         g.SmoothingMode=SmoothingMode.AntiAlias;
-        Color[] colors={Color.FromArgb(112,173,186),Color.FromArgb(241,191,112),Color.FromArgb(139,181,153),Color.FromArgb(132,161,237),Color.FromArgb(188,148,220),Color.FromArgb(244,187,123),Color.FromArgb(150,150,150),Color.FromArgb(230,125,125)};
-        int n=Math.Max(0,Math.Min(7,avatarState));
-        using(var shape=Round(new Rectangle(10,10,44,44),13))using(var fill=new SolidBrush(colors[n]))g.FillPath(fill,shape);
-        using(var dark=new SolidBrush(Color.FromArgb(28,40,49))){g.FillEllipse(dark,20,26,5,8);g.FillEllipse(dark,39,26,5,8);}
-        using(var line=new Pen(Color.FromArgb(28,40,49),2)){line.StartCap=LineCap.Round;line.EndCap=LineCap.Round;g.DrawLine(line,28,42,36,42);}
+        var saved=g.Save();g.TranslateTransform(10,9);g.ScaleTransform(.27f,.27f);
+        using(var shape=new GraphicsPath()){
+            shape.AddBezier(1,55,8,0,58,-13,102,0);shape.AddBezier(102,0,144,9,162,49,154,87);shape.AddBezier(154,87,148,125,111,149,65,147);shape.AddBezier(65,147,17,145,-7,107,1,55);shape.CloseFigure();
+            using(var b=new PathGradientBrush(shape)){b.CenterPoint=new PointF(51,39);b.CenterColor=Color.FromArgb(255,253,250);b.SurroundColors=new[]{Color.FromArgb(160,160,158)};g.FillPath(b,shape);}
+        }
+        using(var dark=new SolidBrush(Color.FromArgb(33,33,33))){g.FillEllipse(dark,47,59,12,20);g.FillEllipse(dark,87,59,12,20);}
+        int n=Math.Max(0,Math.Min(7,avatarState));if(n!=0){using(var b=new SolidBrush(Color.FromArgb(100,100,100)))g.FillEllipse(b,106,1,42,42);using(var p=new Pen(Color.White,5)){p.StartCap=LineCap.Round;p.EndCap=LineCap.Round;if(n==3){g.DrawEllipse(p,115,9,18,18);g.DrawLine(p,130,24,140,33);}else if(n==4){g.DrawRectangle(p,115,9,24,22);g.DrawLine(p,119,28,136,13);}else if(n==1){g.DrawEllipse(p,120,8,14,18);g.DrawLine(p,124,30,130,30);}else{g.DrawLine(p,117,22,138,22);g.DrawLine(p,117,15,133,15);g.DrawLine(p,117,29,133,29);}}}
+        g.Restore(saved);
     }
     static Bitmap DefaultGlyph(int type){
         var result=new Bitmap(24,24,System.Drawing.Imaging.PixelFormat.Format32bppArgb);

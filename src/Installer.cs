@@ -5,6 +5,7 @@ using System.Reflection;
 using System.Diagnostics;
 using System.Drawing;
 using System.Drawing.Drawing2D;
+using System.Drawing.Imaging;
 using System.Threading.Tasks;
 using System.Windows.Forms;
 using System.Text;
@@ -15,15 +16,15 @@ static class Installer {
  [STAThread] static int Main(string[] args){
   Application.EnableVisualStyles();Application.SetCompatibleTextRenderingDefault(false);
   if(args.Length==1&&args[0]=="--verify"){using(var s=Assembly.GetExecutingAssembly().GetManifestResourceStream("DotWake.Payload"))using(var z=new ZipArchive(s,ZipArchiveMode.Read))return z.GetEntry("Install.ps1")!=null&&z.GetEntry("CallPanelV38.exe")!=null&&z.GetEntry("settings.txt")==null&&z.GetEntry("call-button.json")==null?0:1;}
-  using(var f=new Wizard(args.Length==1&&args[0]=="--preview")){
-   if(args.Length==1&&args[0]=="--render-preview"){f.RenderPreviews();return 0;}
+  using(var f=new Wizard(args.Length==1&&(args[0]=="--preview"||args[0]=="--render-motion-test"))){
+   if(args.Length==1&&args[0]=="--render-preview"){f.RenderPreviews();return 0;}if(args.Length==1&&args[0]=="--render-motion-test"){f.RenderMotionTest();return 0;}
    Application.Run(f);
   }return 0;
  }
 }
 sealed class Wizard : Form {
- static readonly Color Bg=Color.FromArgb(19,25,27), Side=Color.FromArgb(25,35,38), Field=Color.FromArgb(32,43,45), Ink=Color.FromArgb(239,246,245), Muted=Color.FromArgb(165,186,185), Accent=Color.FromArgb(112,173,186), Edge=Color.FromArgb(54,75,78);
- readonly Panel content=new Panel();
+ static readonly Color Bg=Color.FromArgb(32,32,32), Side=Color.FromArgb(40,40,40), Field=Color.FromArgb(48,48,48), Ink=Color.FromArgb(244,244,244), Muted=Color.FromArgb(180,180,180), Accent=Color.FromArgb(242,242,242), Edge=Color.FromArgb(64,64,64);
+ readonly Panel content=new Panel(); PageTransition transition; bool rendering;
  readonly Label footer=new Label();
  readonly Button back,next,close; Button windowClose;
  [DllImport("user32.dll")] static extern bool ReleaseCapture(); [DllImport("user32.dll")] static extern IntPtr SendMessage(IntPtr h,int msg,IntPtr wp,IntPtr lp);
@@ -35,41 +36,41 @@ sealed class Wizard : Form {
  readonly StringBuilder log=new StringBuilder();
  readonly string[] stages={"Подготавливаем файлы","Копируем приложение","Создаём окружение Python","Устанавливаем библиотеки","Загружаем модель речи","Проверяем распознавание","Создаём ярлыки","Готово"};
  readonly bool demo; public Wizard(bool preview=false){demo=preview;
-  Text="DotWake Setup";StartPosition=FormStartPosition.CenterScreen;FormBorderStyle=FormBorderStyle.None;ClientSize=new Size(800,500);MinimumSize=Size;MaximizeBox=false;BackColor=Bg;ForeColor=Ink;Font=new Font("Segoe UI",10);AutoScaleMode=AutoScaleMode.Dpi;DoubleBuffered=true;
-  var sidebar=new BrandPanel();sidebar.Bounds=new Rectangle(0,0,236,500);sidebar.Page=()=>page;Controls.Add(sidebar);sidebar.MouseDown+=DragWindow;
-  content.Bounds=new Rectangle(258,18,520,410);content.BackColor=Bg;Controls.Add(content);content.MouseDown+=DragWindow;
-  footer.Bounds=new Rectangle(268,453,155,26);footer.ForeColor=Muted;footer.Font=new Font("Segoe UI",9);Controls.Add(footer);
-  back=MakeButton("Назад",new Rectangle(542,443,104,40),false);next=MakeButton("Далее",new Rectangle(656,443,122,40),true);close=MakeButton("Отмена",new Rectangle(430,443,104,40),false);Controls.AddRange(new Control[]{back,next,close});
+  Text="DotWake Setup";StartPosition=FormStartPosition.CenterScreen;FormBorderStyle=FormBorderStyle.None;ClientSize=new Size(840,500);MinimumSize=Size;MaximizeBox=false;BackColor=Bg;ForeColor=Ink;Font=new Font("Segoe UI",10);AutoScaleMode=AutoScaleMode.Dpi;DoubleBuffered=true;
+  var sidebar=new BrandPanel();sidebar.Bounds=new Rectangle(0,0,272,500);sidebar.Page=()=>page;sidebar.LocalArt=demo;Controls.Add(sidebar);sidebar.MouseDown+=DragWindow;
+  content.Bounds=new Rectangle(294,18,500,410);content.BackColor=Bg;Controls.Add(content);content.MouseDown+=DragWindow;
+  footer.Bounds=new Rectangle(308,453,155,26);footer.ForeColor=Muted;footer.Font=new Font("Segoe UI",9);Controls.Add(footer);
+  back=MakeButton("Назад",new Rectangle(582,440,104,44),false);next=MakeButton("Далее",new Rectangle(696,440,122,44),true);close=MakeButton("Отмена",new Rectangle(470,440,104,44),false);Controls.AddRange(new Control[]{back,next,close});
   back.Click+=delegate{if(page==1){StoreFields();ShowPage(0);}};
   close.Click+=delegate{if(!installing)Close();};next.Click+=delegate{Advance();};
   FormClosing+=delegate(object sender,FormClosingEventArgs e){if(installing){e.Cancel=true;return;}};
-  windowClose=MakeButton("×",new Rectangle(756,6,34,30),false);windowClose.AccessibleName="Закрыть мастер";windowClose.FlatAppearance.BorderSize=0;windowClose.BackColor=Bg;windowClose.Click+=delegate{if(!installing)Close();};Controls.Add(windowClose);windowClose.BringToFront();AcceptButton=next;CancelButton=close;ShowPage(0);
+  windowClose=MakeButton("×",new Rectangle(796,6,34,30),false);windowClose.AccessibleName="Закрыть мастер";windowClose.FlatAppearance.BorderSize=0;windowClose.BackColor=Bg;windowClose.Click+=delegate{if(!installing)Close();};Controls.Add(windowClose);windowClose.BringToFront();AcceptButton=next;CancelButton=close;using(var p=Rounded(new RectangleF(0,0,Width,Height),20))Region=new Region(p);Resize+=delegate{if(Width>40&&Height>40){using(var p=Rounded(new RectangleF(0,0,Width,Height),20)){if(Region!=null)Region.Dispose();Region=new Region(p);}}};ShowPage(0);
  }
  static Button MakeButton(string caption,Rectangle rect,bool main){
-  var b=new Button{Text=caption,Bounds=rect,FlatStyle=FlatStyle.Flat,BackColor=main?Accent:Field,ForeColor=main?Bg:Ink,Font=new Font("Segoe UI",10,FontStyle.Bold),Cursor=Cursors.Hand,UseVisualStyleBackColor=false};
-  b.FlatAppearance.BorderSize=main?0:1;b.FlatAppearance.BorderColor=Edge;b.FlatAppearance.MouseOverBackColor=main?Color.FromArgb(148,198,205):Edge;b.FlatAppearance.MouseDownBackColor=Color.FromArgb(90,137,147);using(var round=new GraphicsPath()){int d=12;round.AddArc(0,0,d,d,180,90);round.AddArc(b.Width-d,0,d,d,270,90);round.AddArc(b.Width-d,b.Height-d,d,d,0,90);round.AddArc(0,b.Height-d,d,d,90,90);round.CloseFigure();b.Region=new Region(round);}return b;
+  var b=new QuietButton{Text=caption,Bounds=rect,FlatStyle=FlatStyle.Flat,BackColor=main?Accent:Field,ForeColor=main?Bg:Ink,Font=new Font("Segoe UI Semibold",10,FontStyle.Regular),UseVisualStyleBackColor=false};
+  b.FlatAppearance.BorderSize=main?0:1;b.FlatAppearance.BorderColor=Edge;b.FlatAppearance.MouseOverBackColor=main?Color.FromArgb(218,218,218):Edge;b.FlatAppearance.MouseDownBackColor=Color.FromArgb(100,100,100);using(var round=new GraphicsPath()){int d=12;round.AddArc(0,0,d,d,180,90);round.AddArc(b.Width-d,0,d,d,270,90);round.AddArc(b.Width-d,b.Height-d,d,d,0,90);round.AddArc(0,b.Height-d,d,d,90,90);round.CloseFigure();b.Region=new Region(round);}return b;
  }
  Label LabelAt(string v,int x,int y,int w,int h,int size,bool bold=false,Color? color=null){
-  var l=new Label{Text=v,Bounds=new Rectangle(x,y,w,h),Font=new Font("Segoe UI",size,bold?FontStyle.Bold:FontStyle.Regular),ForeColor=color??Ink,BackColor=Bg};content.Controls.Add(l);return l;
+  var l=new Label{Text=v,Bounds=new Rectangle(x,y,w,h),Font=new Font(bold?"Segoe UI Semibold":"Segoe UI",size,FontStyle.Regular),ForeColor=color??Ink,BackColor=Bg};content.Controls.Add(l);return l;
  }
  TextBox Box(string v,int x,int y,int w){
-  var t=new TextBox{Text=v,Bounds=new Rectangle(x,y,w,33),Font=new Font("Segoe UI",11),ForeColor=Ink,BackColor=Field,BorderStyle=BorderStyle.FixedSingle};content.Controls.Add(t);return t;
+  var frame=new FieldFrame{Bounds=new Rectangle(x,y,w,36)};var t=new TextBox{Text=v,Bounds=new Rectangle(12,8,w-24,22),Font=new Font("Segoe UI",10.5f),ForeColor=Ink,BackColor=Field,BorderStyle=BorderStyle.None};frame.Controls.Add(t);content.Controls.Add(frame);return t;
  }
- void Header(string tag,string title,string sub){LabelAt(tag,12,10,495,24,10,true,Accent);LabelAt(title,12,39,495,51,25,true);LabelAt(sub,14,95,486,62,11,false,Muted);}
+ void Header(string tag,string title,string sub){LabelAt(tag,14,14,480,24,10,false,Muted);LabelAt(title,12,44,495,51,25,true);LabelAt(sub,14,98,486,57,11,false,Muted);}
  TextBox pathBox,nameBox,phraseBox;CheckBox startBox;
  void StoreFields(){if(pathBox!=null&&!pathBox.IsDisposed){destination=pathBox.Text.Trim();name=nameBox.Text.Trim();phrase=phraseBox.Text.Trim();startup=startBox.Checked;}}
  void ShowPage(int p){
-  page=p;windowClose.Enabled=!installing;content.SuspendLayout();while(content.Controls.Count>0){var c=content.Controls[0];content.Controls.Remove(c);c.Dispose();}
-  footer.Text=demo?"ПРЕДПРОСМОТР":"DOTWAKE  /  SETUP";back.Visible=p==1;close.Visible=p<2;next.Visible=true;next.Enabled=true;
+  Bitmap oldFrame=null;int direction=p>page?1:-1;if(transition!=null){transition.Dispose();transition=null;}if(Visible&&!rendering&&page!=p)oldFrame=CaptureContent();page=p;windowClose.Enabled=!installing;content.SuspendLayout();while(content.Controls.Count>0){var c=content.Controls[0];content.Controls.Remove(c);c.Dispose();}
+  footer.Text=demo?"Предпросмотр":"DotWake · Beta";back.Visible=p==1;close.Visible=p<2;next.Visible=true;next.Enabled=true;
   if(p==0){
-   Header("01  /  ДОБРО ПОЖАЛОВАТЬ","Позови Dot голосом","Лёгкий голосовой запуск звонка и компактное управление в Windows.");
-   LabelAt("Локально и конфиденциально",14,176,460,30,13,true);
-   LabelAt("Распознавание фразы работает на твоём компьютере. Аудио не сохраняется.",14,209,480,48,11,false,Muted);
+   Header("Установка · 1 из 4","Позови Dot голосом","Назови свою фразу, и ChatGPT откроет голосовой звонок.");
+   LabelAt("Распознавание на компьютере",14,176,460,30,13,true);
+   LabelAt("DotWake слушает только для вызова. Записи аудио не сохраняются.",14,209,480,48,11,false,Muted);
    LabelAt("Что понадобится",14,274,465,30,13,true);
    LabelAt("Windows x64  ·  ChatGPT с Dot  ·  Python 3.12 x64\r\nИнтернет для загрузки модели и библиотек.",14,308,480,58,11,false,Muted);
    next.Text="Начать";
   }else if(p==1){
-   Header("02  /  ПАРАМЕТРЫ","Настроим DotWake","Имя, фраза и папка установки. Эти настройки можно будет изменить позже.");
+   Header("Установка · 2 из 4","Настрой DotWake","Имя, фраза и папка установки. Эти настройки можно будет изменить позже.");
    LabelAt("Папка установки",14,151,480,24,10,true);
    pathBox=Box(destination,14,178,426);
    var browse=MakeButton("…",new Rectangle(449,177,49,31),false);content.Controls.Add(browse);browse.Click+=delegate{using(var d=new FolderBrowserDialog()){if(d.ShowDialog(this)==DialogResult.OK)pathBox.Text=Path.Combine(d.SelectedPath,"DotWake");}};
@@ -78,20 +79,20 @@ sealed class Wizard : Form {
    startBox=new CheckBox{Text="Запускать с Windows после калибровки",Bounds=new Rectangle(14,306,485,36),ForeColor=Ink,BackColor=Bg,Checked=startup,Font=new Font("Segoe UI",11)};content.Controls.Add(startBox);
    LabelAt("Фраза должна быть на русском языке. Можно изменить в меню виджета.",14,354,480,43,10,false,Muted);next.Text="Установить";
   }else if(p==2){
-   Header("03  /  УСТАНОВКА","Устанавливаем DotWake","Можно оставить это окно открытым. Установка пройдёт в фоне без консоли.");
+   Header("Установка · 3 из 4","Устанавливаем DotWake","Загрузка и настройка выполняются в этом окне.");
    statusLine=LabelAt(stages[Math.Min(stage,7)],14,166,484,34,15,true);
    progress=new ProgressStrip{Bounds=new Rectangle(14,210,484,10),Stage=stage};content.Controls.Add(progress);
    stepLine=LabelAt("Этап "+Math.Min(stage+1,7)+" из 7",14,236,484,27,10,false,Muted);
    details=new TextBox{Multiline=true,ReadOnly=true,ScrollBars=ScrollBars.Vertical,WordWrap=true,Bounds=new Rectangle(14,286,484,104),BackColor=Field,ForeColor=Muted,Font=new Font("Consolas",9),BorderStyle=BorderStyle.FixedSingle,Visible=false};content.Controls.Add(details);
    var detailButton=MakeButton("Подробности",new Rectangle(14,247+24,125,32),false);content.Controls.Add(detailButton);detailButton.Click+=delegate{details.Visible=!details.Visible;detailButton.Text=details.Visible?"Скрыть":"Подробности";if(details.Visible)details.Text=log.ToString();};
-   details.Top=314;details.Height=79;next.Text="Установка…";next.Enabled=false;close.Visible=false;
+   details.Top=314;details.Height=79;next.Text="Установка";next.Enabled=false;close.Visible=false;
   }else{
-   Header(success?"04  /  ГОТОВО":"04  /  НЕ УДАЛОСЬ",success?"DotWake установлен":"Нужна небольшая проверка",success?"Остался один шаг: открыть чат Dot и настроить кнопку звонка.":"Установщик остановлен. Текущая рабочая установка не изменена.");
+   Header(success?"Установка · 4 из 4":"Установка · Ошибка",success?"DotWake установлен":"Не удалось установить",success?"Остался один шаг: открыть чат Dot и настроить кнопку звонка.":"Установщик остановлен. Текущая рабочая установка не изменена.");
    if(success){LabelAt("1. Открой нужный чат Dot в ChatGPT.",14,170,480,30,11,true);LabelAt("2. Нажми «Калибровка» и следуй инструкции.",14,208,480,30,11,true);LabelAt("3. Запусти голосовой триггер через меню Пуск.",14,246,480,30,11,true);var cal=MakeButton("Калибровка",new Rectangle(14,303,160,38),true);content.Controls.Add(cal);cal.Click+=delegate{if(demo)return;try{Process.Start(new ProcessStartInfo{FileName=Path.Combine(destination,"Calibrate.cmd"),UseShellExecute=true,WorkingDirectory=destination});}catch(Exception ex){MessageBox.Show(this,ex.Message);}};LabelAt("Управление и настройки доступны в меню Пуск → DotWake.",14,356,480,42,10,false,Muted);}
    else{var error=new TextBox{Text=log.ToString(),Bounds=new Rectangle(14,162,484,223),ReadOnly=true,Multiline=true,ScrollBars=ScrollBars.Vertical,BackColor=Field,ForeColor=Ink,BorderStyle=BorderStyle.FixedSingle};content.Controls.Add(error);error.SelectionStart=error.TextLength;error.ScrollToCaret();}
    next.Text="Закрыть";
   }
-  content.ResumeLayout();Invalidate(true);
+  content.ResumeLayout(true);Invalidate(true);if(oldFrame!=null){var newFrame=CaptureContent();transition=new PageTransition(oldFrame,newFrame,direction);transition.Bounds=content.ClientRectangle;content.Controls.Add(transition);transition.BringToFront();transition.Finished+=delegate{if(transition!=null){var t=transition;transition=null;t.Dispose();}};}
  }
  void Advance(){
   if(page==0){ShowPage(1);return;}if(page==3){Close();return;}if(page!=1)return;
@@ -124,32 +125,104 @@ sealed class Wizard : Form {
    if(line.StartsWith("STAGE|")){int value;if(Int32.TryParse(line.Substring(6),out value)){stage=Math.Min(7,Math.Max(0,value));if(page==2){statusLine.Text=stages[stage];stepLine.Text="Этап "+Math.Min(stage+1,7)+" из 7";progress.Stage=stage;progress.Invalidate();}}}
    else{if(log.Length>22000)log.Remove(0,10000);log.AppendLine(line);if(page==2&&details.Visible){details.Text=log.ToString();details.SelectionStart=details.TextLength;details.ScrollToCaret();}}
   });}catch{}}
+ public void RenderMotionTest(){
+  destination=@"C:\Users\Example\AppData\Local\DotWake";ShowInTaskbar=false;Opacity=0;StartPosition=FormStartPosition.Manual;Location=new Point(-30000,-30000);Show();Application.DoEvents();
+  string dir=Path.Combine(AppDomain.CurrentDomain.BaseDirectory,"setup-local-previews");Directory.CreateDirectory(dir);
+  CaptureLocal(dir,"idle");var sw=Stopwatch.StartNew();while(sw.ElapsedMilliseconds<4100){Application.DoEvents();System.Threading.Thread.Sleep(20);}
+  CaptureLocal(dir,"motion");ShowPage(1);Application.DoEvents();System.Threading.Thread.Sleep(70);Application.DoEvents();CaptureLocal(dir,"transition");sw.Restart();while(sw.ElapsedMilliseconds<280){Application.DoEvents();System.Threading.Thread.Sleep(15);}CaptureLocal(dir,"settings");
+ }
+ void CaptureLocal(string dir,string name){using(var b=new Bitmap(Width,Height)){DrawToBitmap(b,new Rectangle(0,0,Width,Height));b.Save(Path.Combine(dir,name+".png"));}}
  public void RenderPreviews(){
-  destination=@"C:\Users\Example\AppData\Local\DotWake";ShowInTaskbar=false;Opacity=0;StartPosition=FormStartPosition.Manual;Location=new Point(-30000,-30000);Show();Application.DoEvents();string dir=Path.Combine(AppDomain.CurrentDomain.BaseDirectory,"setup-previews");Directory.CreateDirectory(dir);
+  rendering=true;destination=@"C:\Users\Example\AppData\Local\DotWake";ShowInTaskbar=false;Opacity=0;StartPosition=FormStartPosition.Manual;Location=new Point(-30000,-30000);Show();Application.DoEvents();string dir=Path.Combine(AppDomain.CurrentDomain.BaseDirectory,"setup-previews");Directory.CreateDirectory(dir);
   for(int i=0;i<4;i++){stage=4;success=true;ShowPage(i);Application.DoEvents();using(var b=new Bitmap(Width,Height)){DrawToBitmap(b,new Rectangle(0,0,Width,Height));b.Save(Path.Combine(dir,"step-"+(i+1)+".png"));}}
+ }
+ Bitmap CaptureContent(){var b=new Bitmap(content.Width,content.Height,PixelFormat.Format32bppPArgb);content.DrawToBitmap(b,content.ClientRectangle);return b;}
+ sealed class PageTransition:Control{
+  readonly Bitmap before,after;readonly int direction;readonly Stopwatch sw=Stopwatch.StartNew();readonly Timer timer=new Timer{Interval=15};public event Action Finished;
+  public PageTransition(Bitmap a,Bitmap b,int dir){before=a;after=b;direction=dir;DoubleBuffered=true;SetStyle(ControlStyles.UserPaint|ControlStyles.AllPaintingInWmPaint|ControlStyles.OptimizedDoubleBuffer,true);timer.Tick+=delegate{if(sw.ElapsedMilliseconds>=195){timer.Stop();if(Finished!=null)Finished();}else Invalidate();};timer.Start();}
+  protected override void OnPaint(PaintEventArgs e){double t=Math.Min(1,sw.Elapsed.TotalMilliseconds/195);float v=(float)(1-Math.Pow(1-t,3));var g=e.Graphics;g.Clear(Bg);g.DrawImageUnscaled(after,(int)(direction*12*(1-v)),0);using(var attr=new ImageAttributes()){var mat=new ColorMatrix();mat.Matrix33=1-v;attr.SetColorMatrix(mat);g.DrawImage(before,new Rectangle((int)(-direction*10*v),0,Width,Height),0,0,before.Width,before.Height,GraphicsUnit.Pixel,attr);}}
+  protected override void Dispose(bool disposing){if(disposing){timer.Stop();timer.Dispose();before.Dispose();after.Dispose();}base.Dispose(disposing);}
  }
  sealed class ProgressStrip:Control{
   public int Stage=0;int tick;readonly Timer timer=new Timer{Interval=40};
   public ProgressStrip(){DoubleBuffered=true;timer.Tick+=delegate{tick=(tick+4)%160;Invalidate();};timer.Start();}
   protected override void Dispose(bool disposing){if(disposing)timer.Dispose();base.Dispose(disposing);}
-  protected override void OnPaint(PaintEventArgs e){var g=e.Graphics;g.SmoothingMode=SmoothingMode.AntiAlias;g.Clear(Bg);using(var b=new SolidBrush(Edge))g.FillRectangle(b,0,2,Width,6);int fill=(int)(Width*Math.Min(Stage,7)/7.0);using(var b=new SolidBrush(Accent))g.FillRectangle(b,0,2,fill,6);if(Stage<7&&Width>fill){int pos=fill+(Width-fill)*tick/160;using(var b=new SolidBrush(Color.FromArgb(170,208,213)))g.FillRectangle(b,pos,2,Math.Min(28,Width-pos),6);}}
+  protected override void OnPaint(PaintEventArgs e){var g=e.Graphics;g.SmoothingMode=SmoothingMode.AntiAlias;g.Clear(Bg);using(var b=new SolidBrush(Edge))g.FillRectangle(b,0,2,Width,6);int fill=(int)(Width*Math.Min(Stage,7)/7.0);using(var b=new SolidBrush(Accent))g.FillRectangle(b,0,2,fill,6);if(Stage<7&&Width>fill){int pos=fill+(Width-fill)*tick/160;using(var b=new SolidBrush(Color.FromArgb(255,255,255)))g.FillRectangle(b,pos,2,Math.Min(28,Width-pos),6);}}
+ }
+ static GraphicsPath Rounded(RectangleF r,float radius){
+  var path=new GraphicsPath();float d=radius*2;path.AddArc(r.X,r.Y,d,d,180,90);path.AddArc(r.Right-d,r.Y,d,d,270,90);path.AddArc(r.Right-d,r.Bottom-d,d,d,0,90);path.AddArc(r.X,r.Bottom-d,d,d,90,90);path.CloseFigure();return path;
+ }
+ sealed class QuietButton:Button{
+  bool over,pressed;
+  public QuietButton(){SetStyle(ControlStyles.UserPaint|ControlStyles.AllPaintingInWmPaint|ControlStyles.OptimizedDoubleBuffer,true);}
+  protected override void OnMouseEnter(EventArgs e){over=true;Invalidate();base.OnMouseEnter(e);}
+  protected override void OnMouseLeave(EventArgs e){over=false;pressed=false;Invalidate();base.OnMouseLeave(e);}
+  protected override void OnMouseDown(MouseEventArgs e){pressed=true;Invalidate();base.OnMouseDown(e);}
+  protected override void OnMouseUp(MouseEventArgs e){pressed=false;Invalidate();base.OnMouseUp(e);}
+  protected override void OnGotFocus(EventArgs e){Invalidate();base.OnGotFocus(e);}
+  protected override void OnLostFocus(EventArgs e){Invalidate();base.OnLostFocus(e);}
+  protected override void OnPaint(PaintEventArgs e){var g=e.Graphics;g.Clear(Parent==null?Bg:Parent.BackColor);g.SmoothingMode=SmoothingMode.AntiAlias;
+   float radius=Math.Min(Height/2f,20);Color fill=!Enabled?Field:pressed?FlatAppearance.MouseDownBackColor:over?FlatAppearance.MouseOverBackColor:BackColor;
+   using(var p=Rounded(new RectangleF(0.5f,0.5f,Width-1,Height-1),radius))using(var b=new SolidBrush(fill)){g.FillPath(b,p);if(BackColor!=Accent&&BackColor!=Bg){using(var edge=new Pen(Edge,1))g.DrawPath(edge,p);}if(Focused){using(var edge=new Pen(Muted,1.2f))g.DrawPath(edge,p);}}
+   if(Text=="×"){using(var pen=new Pen(Enabled?Muted:Edge,1.6f)){pen.StartCap=LineCap.Round;pen.EndCap=LineCap.Round;float x=Width/2f,y=Height/2f;g.DrawLine(pen,x-4,y-4,x+4,y+4);g.DrawLine(pen,x-4,y+4,x+4,y-4);}}else TextRenderer.DrawText(g,Text,Font,ClientRectangle,Enabled?ForeColor:Muted,TextFormatFlags.HorizontalCenter|TextFormatFlags.VerticalCenter|TextFormatFlags.SingleLine);
+  }
+ }
+ sealed class FieldFrame:Panel{
+  public FieldFrame(){DoubleBuffered=true;BackColor=Field;}
+  protected override void OnPaint(PaintEventArgs e){var g=e.Graphics;g.Clear(Bg);g.SmoothingMode=SmoothingMode.AntiAlias;using(var p=Rounded(new RectangleF(0.5f,0.5f,Width-1,Height-1),9))using(var b=new SolidBrush(Field))using(var pen=new Pen(Edge)){g.FillPath(b,p);g.DrawPath(pen,p);}}
  }
  sealed class BrandPanel:Panel{
-  public Func<int> Page;
-  public BrandPanel(){DoubleBuffered=true;}
-  protected override void OnPaint(PaintEventArgs e){
-   var g=e.Graphics;g.SmoothingMode=SmoothingMode.AntiAlias;using(var grad=new LinearGradientBrush(ClientRectangle,Side,Color.FromArgb(18,29,31),45))g.FillRectangle(grad,ClientRectangle);
-   using(var b=new SolidBrush(Accent)){var rect=new Rectangle(26,33,55,55);using(var path=new GraphicsPath()){path.AddArc(rect.Left,rect.Top,22,22,180,90);path.AddArc(rect.Right-22,rect.Top,22,22,270,90);path.AddArc(rect.Right-22,rect.Bottom-22,22,22,0,90);path.AddArc(rect.Left,rect.Bottom-22,22,22,90,90);path.CloseFigure();g.FillPath(b,path);}}
-   using(var b=new SolidBrush(Bg)){g.FillEllipse(b,40,52,6,12);g.FillEllipse(b,61,52,6,12);}using(var p=new Pen(Bg,2)){p.StartCap=LineCap.Round;p.EndCap=LineCap.Round;g.DrawLine(p,49,73,58,73);}
-   using(var font=new Font("Segoe UI",21,FontStyle.Bold))using(var b=new SolidBrush(Ink))g.DrawString("DotWake",font,b,24,102);
-   using(var font=new Font("Segoe UI",10))using(var b=new SolidBrush(Muted))g.DrawString("Локальный голосовой\nпомощник для Windows",font,b,26,145);
-   string[] steps={"Начало","Настройки","Установка","Готово"};int active=Page();
-   for(int i=0;i<4;i++){int y=236+i*51;using(var p=new Pen(Edge,2))if(i<3)g.DrawLine(p,40,y+20,40,y+49);
-    using(var b=new SolidBrush(i<=active?Accent:Field))g.FillEllipse(b,25,y,30,30);
-    using(var b=new SolidBrush(i<=active?Bg:Muted))using(var f=new Font("Segoe UI",10,FontStyle.Bold))using(var fmt=new StringFormat{Alignment=StringAlignment.Center,LineAlignment=StringAlignment.Center})g.DrawString((i+1).ToString(),f,b,new RectangleF(25,y,30,30),fmt);
-    using(var b=new SolidBrush(i==active?Ink:Muted))using(var f=new Font("Segoe UI",11,i==active?FontStyle.Bold:FontStyle.Regular))g.DrawString(steps[i],f,b,66,y+3);
+  public Func<int> Page;public bool LocalArt;
+  Bitmap cached,clip;int[] times;int frame,lastClip=-1;long motionStart=-1,nextDue;int motionKind;double pose;readonly Stopwatch clock=Stopwatch.StartNew();readonly Random rng=new Random();readonly Timer motionTimer=new Timer{Interval=33};
+  public BrandPanel(){DoubleBuffered=true;nextDue=2000+rng.Next(900,2600);motionTimer.Tick+=delegate{TickMotion();};motionTimer.Start();}
+  protected override void Dispose(bool disposing){if(disposing){motionTimer.Stop();motionTimer.Dispose();if(cached!=null)cached.Dispose();if(clip!=null)clip.Dispose();}base.Dispose(disposing);}
+  void TickMotion(){
+   if(!Visible||IsDisposed)return;long now=clock.ElapsedMilliseconds;
+   if(clip!=null){
+    long elapsed=now-motionStart;while(frame+1<times.Length&&times[frame+1]<=elapsed)frame++;
+    if(elapsed>=times[times.Length-1]+42){
+     var last=clip.Clone(new Rectangle((frame%10)*256,(frame/10)*256,256,256),PixelFormat.Format32bppArgb);if(cached!=null)cached.Dispose();cached=last;clip.Dispose();clip=null;motionStart=-1;nextDue=now+rng.Next(2000,5000);
+    }Invalidate(new Rectangle(12,58,246,210));return;
    }
-   using(var b=new SolidBrush(Muted))using(var f=new Font("Segoe UI",9))g.DrawString("BETA  /  WINDOWS x64",f,b,26,467);
+   if(motionStart>=0){pose=Math.Min(1,(now-motionStart)/850.0);if(pose>=1){motionStart=-1;nextDue=now+rng.Next(2400,5200);pose=0;}Invalidate(new Rectangle(12,58,246,210));return;}
+   if(now<nextDue)return;
+   if(LocalArt){try{
+     string root=Path.Combine(AppDomain.CurrentDomain.BaseDirectory,"local-animations-v2");var names=new[]{"thinking","searching","creating","working"};int select=rng.Next(names.Length-1);if(lastClip>=0&&select>=lastClip)select++;if(lastClip<0)select=rng.Next(names.Length);lastClip=select;
+     times=Array.ConvertAll(File.ReadAllText(Path.Combine(root,names[select]+"-times.txt")).Split(','),Int32.Parse);if(times.Length<2)throw new Exception("No animation frames.");
+     using(var source=Image.FromFile(Path.Combine(root,names[select]+"-atlas.png")))clip=new Bitmap(source);frame=0;motionStart=now;Invalidate(new Rectangle(12,58,246,210));return;
+   }catch{nextDue=now+5000;return;}}
+   motionKind=rng.Next(3);motionStart=now;pose=0;
+  }
+  void Art(Graphics g){
+   if(LocalArt){try{if(clip!=null){g.InterpolationMode=InterpolationMode.HighQualityBicubic;g.DrawImage(clip,new Rectangle(16,58,240,240),new Rectangle((frame%10)*256,(frame/10)*256,256,256),GraphicsUnit.Pixel);return;}if(cached==null){var file=Path.Combine(AppDomain.CurrentDomain.BaseDirectory,"local-avatar.png");using(var i=Image.FromFile(file))cached=new Bitmap(i);} g.InterpolationMode=InterpolationMode.HighQualityBicubic;g.DrawImage(cached,new Rectangle(16,58,240,240));return;}catch{}}
+   var saved=g.Save();double pulse=Math.Sin(Math.PI*pose);if(motionStart>=0){if(motionKind==1){g.TranslateTransform(140,174);g.RotateTransform((float)(6*Math.Sin(2*Math.PI*pose)*pulse));g.TranslateTransform(-140,-174);}if(motionKind==2)g.TranslateTransform(0,(float)(-7*pulse));}
+   // Independent project mascot: an asymmetric porcelain voice pebble, not an extracted ChatGPT character.
+   using(var shadow=new PathGradientBrush(new[]{new PointF(64,258),new PointF(208,258),new PointF(208,270),new PointF(64,270)})){shadow.CenterColor=Color.FromArgb(80,0,0,0);shadow.SurroundColors=new[]{Color.FromArgb(0,0,0,0)};g.FillEllipse(shadow,64,258,144,12);}
+   using(var shape=new GraphicsPath()){
+    shape.StartFigure();shape.AddBezier(65,155,72,99,122,86,166,100);shape.AddBezier(166,100,208,109,226,149,218,187);shape.AddBezier(218,187,212,225,175,249,129,247);shape.AddBezier(129,247,81,245,57,207,65,155);shape.CloseFigure();
+    using(var material=new PathGradientBrush(shape)){material.CenterPoint=new PointF(115,139);material.CenterColor=Color.FromArgb(255,253,250);material.SurroundColors=new[]{Color.FromArgb(160,160,158)};g.FillPath(material,shape);}
+    using(var outline=new Pen(Color.FromArgb(80,255,255,255),1))g.DrawPath(outline,shape);
+   }
+   using(var eyes=new SolidBrush(Color.FromArgb(33,33,33))){float eyeHeight=motionKind==0&&motionStart>=0?(float)(20-18*Math.Pow(pulse,6)):20;g.FillEllipse(eyes,111,169-eyeHeight/2,12,eyeHeight);g.FillEllipse(eyes,151,169-eyeHeight/2,12,eyeHeight);}
+   using(var ink=new SolidBrush(Color.FromArgb(170,172,171)))g.FillEllipse(ink,133,197,9,3);g.Restore(saved);
+  }
+  protected override void OnPaint(PaintEventArgs e){
+   var g=e.Graphics;g.SmoothingMode=SmoothingMode.AntiAlias;g.Clear(Side);
+   using(var b=new SolidBrush(Ink))using(var f=new Font("Segoe UI Semibold",21))g.DrawString("DotWake",f,b,24,23);
+   using(var b=new SolidBrush(Muted))using(var f=new Font("Segoe UI",10))g.DrawString("Голосовой вызов",f,b,26,64);
+   Art(g);
+   using(var path=Rounded(new RectangleF(24,269,224,36),18))using(var fill=new SolidBrush(Color.FromArgb(52,52,52)))g.FillPath(fill,path);
+   using(var p=new Pen(Muted,1.7f)){p.StartCap=LineCap.Round;p.EndCap=LineCap.Round;int[] heights={8,16,24,12,7};for(int i=0;i<5;i++)g.DrawLine(p,43+i*4,287-heights[i]/2f,43+i*4,287+heights[i]/2f);}
+   using(var f=new Font("Segoe UI",11))using(var b=new SolidBrush(Ink))g.DrawString("«Привет, Дот»",f,b,77,276);
+   string[] steps={"Начало","Настройки","Установка","Готово"};int active=Page();
+   for(int i=0;i<4;i++){
+    int y=324+i*36;if(i==active)using(var p=Rounded(new RectangleF(20,y-2,232,33),9))using(var b=new SolidBrush(Color.FromArgb(58,58,58)))g.FillPath(b,p);
+    using(var p=new Pen(i<=active?Ink:Edge,1.4f))g.DrawEllipse(p,31,y+6,16,16);
+    if(i<active)using(var p=new Pen(Ink,1.4f)){p.StartCap=LineCap.Round;p.EndCap=LineCap.Round;g.DrawLines(p,new[]{new PointF(34,14+y),new PointF(38,18+y),new PointF(44,10+y)});}
+    else if(i==active)using(var b=new SolidBrush(Ink))g.FillEllipse(b,35,y+10,8,8);
+    using(var f=new Font(i==active?"Segoe UI Semibold":"Segoe UI",10))using(var b=new SolidBrush(i==active?Ink:Muted))g.DrawString(steps[i],f,b,58,y+5);
+   }
+   using(var p=new Pen(Edge))g.DrawLine(p,Width-1,0,Width-1,Height);
   }
  }
 }
