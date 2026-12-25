@@ -86,10 +86,21 @@ flowchart LR
 ```powershell
 git clone https://github.com/toxonpf/DotWake.git
 cd DotWake
-powershell -NoProfile -File .\BuildInstaller.ps1
+powershell -NoProfile -File .\scripts\BuildInstaller.ps1
 ```
 
 Результат: `dist/DotWake-Setup.exe`. При первой сборке скачиваются официальные русская и английская модели Vosk и зависимости Python; следующие сборки используют локальный пакет.
+
+```text
+src/
+  runtime/     # Python, PowerShell, команды запуска
+  windows/     # Виджет и функции Windows
+  installer/   # Мастер установки
+scripts/       # Сборка и офлайн-зависимости
+docs/          # Скриншоты и графика
+tools/         # Генератор графики README
+dist/          # Результат сборки (не в Git)
+```
 
 ---
 

@@ -86,20 +86,22 @@ On Windows, with Git, Python 3.12 x64 and the .NET Framework compiler installed:
 ```powershell
 git clone https://github.com/toxonpf/DotWake.git
 cd DotWake
-powershell -NoProfile -File .\BuildInstaller.ps1
+powershell -NoProfile -File .\scripts\BuildInstaller.ps1
 ```
 
 Output: `dist/DotWake-Setup.exe`. On the first build, the script prepares the public English and Russian Vosk models and Python wheels from their official sources; later builds reuse the offline payload.
 
 | Path | Purpose |
 | :--- | :--- |
-| `src/` | WinForms widget, native Windows helpers and setup wizard |
-| `wake_loop.py` | Local wake recognition and call lifecycle |
-| `CallButton.ps1` | Call-button calibration and invocation |
-| `Install.ps1` | Dependency installation and shortcuts |
-| `PrepareOffline.ps1` | Preparing Vosk model and Python wheels |
-| `BuildInstaller.ps1` | Packaging the installer |
-| `tools/GenerateReadmeArt.ps1` | Reproduces independent animated README artwork with FFmpeg |
+| `src/windows/` | WinForms widget and Windows accessibility helpers |
+| `src/installer/` | Setup wizard and offline installation |
+| `src/runtime/` | Wake recognition, call lifecycle, dependencies and launchers |
+| `src/runtime/CallButton.ps1` | Call-button calibration and invocation |
+| `scripts/Build.ps1` | Build and stage the desktop runtime in `dist/runtime/` |
+| `scripts/PrepareOffline.ps1` | Prepare Vosk models and Python wheels |
+| `scripts/BuildInstaller.ps1` | Package and verify the offline installer |
+| `docs/` | Screenshots, illustrations and animated previews |
+| `tools/GenerateReadmeArt.ps1` | Reproduce the independent README artwork with FFmpeg |
 
 
 

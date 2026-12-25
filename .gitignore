@@ -9,7 +9,7 @@ settings.txt
 call-button.json
 panel-action.txt
 panel-lifecycle.txt
-runtime-state/activity*.txt
+**/runtime-state/activity*.txt
 diagnostics/
 archive/
 development/
