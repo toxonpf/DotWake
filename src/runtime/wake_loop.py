@@ -311,12 +311,21 @@ def voice_feedback(muted, success):
     except RuntimeError:pass
 
 class SpeechProbe:
-    # A viewer explicitly opens a Windows memory map. Nothing is written to disk.
+    # A viewer explicitly opens a Windows memory map. No speech is written to disk.
     def __init__(self):
-        self.map=None;self.next_check=0;self.seq=0;self.heard="";self.decision=""
+        self.map=None;self.next_check=0;self.seq=0
+        self.history="";self.partial="";self.command="";self.decision=""
+        self.decoder=None;self.decoder_model=None;self.decoder_rate=None
+        self.decoder_failed=False
+    def reset_decoder(self):
+        self.decoder=None;self.decoder_model=None;self.decoder_rate=None
+        self.decoder_failed=False;self.partial=""
+    def clear(self):
+        self.history=self.partial=self.command=self.decision=""
+        self.reset_decoder()
     def active(self):
         if time.monotonic()<self.next_check:return self.map is not None
-        self.next_check=time.monotonic()+.4
+        self.next_check=time.monotonic()+.25
         handle=kernel.OpenEventW(0x100000,False,r"Local\DotWake.SpeechDebug.Visible")
         enabled=False
         if handle:
@@ -326,20 +335,43 @@ class SpeechProbe:
             try:
                 import mmap
                 self.map=mmap.mmap(-1,8192,tagname=r"Local\DotWake.SpeechDebug.Data")
+                self.clear()
             except OSError:pass
         elif not enabled and self.map is not None:
-            self.map.close();self.map=None;self.heard=self.decision=""
+            self.map.close();self.map=None;self.clear()
         return self.map is not None
-    def send(self,mode,device="",data=None,partial="",heard=None,decision=None):
+    def analyze(self,model,rate,mode,device,data):
         if not self.active():return
-        if heard is not None:self.heard=heard
+        try:
+            import vosk
+            if self.decoder_model is not model or self.decoder_rate!=rate:
+                self.reset_decoder()
+                self.decoder_model=model;self.decoder_rate=rate
+            if self.decoder_failed:return
+            # Unrestricted vocabulary, using the already loaded model. This recognizer
+            # is created only for an open diagnostics viewer and never triggers actions.
+            if self.decoder is None:self.decoder=vosk.KaldiRecognizer(model,rate)
+            if self.decoder.AcceptWaveform(data):
+                text=json.loads(self.decoder.Result()).get("text","")
+                self.partial=""
+                if text:self.history=(self.history+"\n"+text).strip()[-1200:]
+            else:
+                self.partial=json.loads(self.decoder.PartialResult()).get("partial","")[:300]
+            self.send(mode,device,data)
+        except Exception:
+            self.decoder=None;self.decoder_failed=True
+            self.send(mode,device,data,decision="diagnostic-error")
+    def send(self,mode,device="",data=None,command=None,decision=None):
+        if not self.active():return
+        if command is not None:self.command=command
         if decision is not None:self.decision=decision
-        if mode=="paused":self.heard=self.decision=""
+        if mode=="paused":self.reset_decoder()
         try:
             import struct
             from array import array
             peak=max((abs(i) for i in array("h",data)),default=0) if data else 0
-            value=json.dumps({"mode":mode,"device":str(device),"partial":partial[:500],"heard":self.heard[:500],"decision":self.decision,"level":round(100*peak/32768),"time":time.time()},ensure_ascii=False).encode("utf-8")
+            value=json.dumps({"mode":mode,"device":str(device),"partial":self.partial[:300],"heard":self.history[-1200:],"command":self.command[:200],"decision":self.decision,"level":round(100*peak/32768),"time":time.time()},ensure_ascii=False).encode("utf-8")
+            if len(value)>8184:return
             self.seq=(self.seq+2)&0x7ffffffe or 2
             struct.pack_into("<i",self.map,0,self.seq-1)
             struct.pack_into("<i",self.map,4,len(value));self.map[8:8+len(value)]=value
@@ -347,7 +379,7 @@ class SpeechProbe:
         except (OSError,ValueError):pass
     def close(self):
         if self.map is not None:self.map.close();self.map=None
-        self.heard=self.decision=""
+        self.clear()
 
 speech_probe=SpeechProbe()
 atexit.register(speech_probe.close)
@@ -360,6 +392,7 @@ def listen(model, device, stopped, state=get_call_state, phrase=None, during_cal
     phrase = phrase or get_phrase()
     phrases = voice_phrases(phrase) if during_call else None
     recognizer = voice_recognizer(model, rate, phrases) if during_call else make_recognizer(model, rate, phrase)
+    speech_probe.reset_decoder()
     chunks = queue.Queue(maxsize=8)
     def callback(indata, frames, time_info, status):
         if not status:
@@ -380,27 +413,32 @@ def listen(model, device, stopped, state=get_call_state, phrase=None, during_cal
                 next_check=time.monotonic()+1.5
             try: data=chunks.get(timeout=0.25)
             except queue.Empty: continue
-            if recognizer.AcceptWaveform(data):
-                result=json.loads(recognizer.Result()).get("text","")
-                if result:speech_probe.send("call" if during_call else "wake",info["name"],data,heard=result,decision="ignored")
+            finished=recognizer.AcceptWaveform(data)
+            result=json.loads(recognizer.Result()).get("text","") if finished else ""
+            # The control recognizer is evaluated first. Free-form speech is only for the viewer.
+            if finished and result:
+                speech_probe.send("call" if during_call else "wake",info["name"],data,command=result,decision="ignored")
                 if during_call:
-                    target = voice_target(result, phrases)
+                    target=voice_target(result,phrases)
                     if target is not None:
-                        speech_probe.send("call",info["name"],data,heard=result,decision="pending")
-                        success = apply_voice_mic(target)
-                        voice_feedback(target, success)
-                        speech_probe.send("call",info["name"],data,heard=result,decision=("mute" if target else "unmute") if success else "failed")
+                        speech_probe.send("call",info["name"],data,command=result,decision="pending")
+                        success=apply_voice_mic(target)
+                        voice_feedback(target,success)
+                        speech_probe.send("call",info["name"],data,command=result,decision=("mute" if target else "unmute") if success else "failed")
                         note("Voice microphone command: "+("confirmed" if success else "not confirmed"))
+                        speech_probe.analyze(model,rate,"call",info["name"],data)
                         while True:
-                            try: chunks.get_nowait()
-                            except queue.Empty: break
+                            try:chunks.get_nowait()
+                            except queue.Empty:break
                         recognizer.Reset()
-                elif matches(result, phrase):
-                    speech_probe.send("wake",info["name"],data,heard=result,decision="wake")
+                        speech_probe.reset_decoder()
+                        continue
+                elif matches(result,phrase):
+                    speech_probe.send("wake",info["name"],data,command=result,decision="wake")
+                    speech_probe.analyze(model,rate,"wake",info["name"],data)
                     return "wake"
-            elif speech_probe.active():
-                partial=json.loads(recognizer.PartialResult()).get("partial","")
-                speech_probe.send("call" if during_call else "wake",info["name"],data,partial=partial)
+            speech_probe.analyze(model,rate,"call" if during_call else "wake",info["name"],data)
+
     return "stop"
 
 def loop(stopped, device=None):
