@@ -85,7 +85,7 @@ internal static class UpdateClient {
     internal sealed class ButtonFlow {
         readonly Button button;readonly Label status;readonly Func<bool> english;readonly string root;Release available;bool busy;
         internal ButtonFlow(Button b,Label label,Func<bool> en){
-            button=b;status=label;english=en;root=AppDomain.CurrentDomain.BaseDirectory.TrimEnd(Path.DirectorySeparatorChar);button.Click+=delegate{Click();};Refresh();
+            button=b;status=label;english=en;string baseDir=AppDomain.CurrentDomain.BaseDirectory.TrimEnd(Path.DirectorySeparatorChar);string parent=Path.GetDirectoryName(baseDir);root=Path.GetFileName(baseDir).Equals("app",StringComparison.OrdinalIgnoreCase)&&File.Exists(Path.Combine(parent,".dotwake-install"))?parent:baseDir;button.Click+=delegate{Click();};Refresh();
         }
         string T(string ru,string en){return english()?en:ru;}
         internal void Refresh(){if(busy)return;button.Text=available==null?T("Проверить обновления","Check for updates"):T("Установить ","Install ")+available.Tag;button.AccessibleName=button.Text;try{status.Text="DotWake "+Current(root);}catch{status.Text=T("Версия не определена","Version unavailable");}}

@@ -4,6 +4,8 @@ Add-Type -AssemblyName System.Windows.Forms,System.Drawing
 function T($ru,$en){if($Language -eq 'ru'){$ru}else{$en}}
 $root=[IO.Path]::GetFullPath($PSScriptRoot).TrimEnd('\')
 $marker=Join-Path $root '.dotwake-install'
+$parent=Split-Path -Parent $root
+$installRoot=if((Split-Path -Leaf $root) -eq 'app' -and (Test-Path -LiteralPath (Join-Path $parent '.dotwake-install'))){$parent}else{$root}
 $knownFiles=@('version.txt','BackgroundCall.py','CallControlActionV7.py','CallButton.ps1','dotwake.py','wake_loop.py','WakeBackground.pyw','ReconnectBackground.py','RecoverCallWindow.py','requirements.txt','Panel.cmd','PanelPreview.cmd','PanelStart.cmd','WakeLoop.cmd','StopWake.cmd','Calibrate.cmd','Settings.cmd','CallPanelV39.exe','DotWakeTray.exe','tray-status.txt','tray-status.tmp','wake-loop.log','CallPanelV38.exe','HiddenCallControl.exe','ParkChatWindow.exe','WakeRefreshTransparentV2.exe','WakeState.exe','README.md','THIRD-PARTY-NOTICES.md','VOSK-LICENSE.txt','autostart-requested','panel-action.txt','Uninstall.ps1')
 $knownDirs=@('.venv','vosk-model-small-en-us-0.15','vosk-model-small-ru-0.22','vosk-model-small-ja-0.22','runtime-state','diagnostics','__pycache__')
 function Assert-InstallRoot {
@@ -33,7 +35,7 @@ function Remove-ShortcutIfOwned([string]$path) {
     $wsh=New-Object -ComObject WScript.Shell
     $lnk=$wsh.CreateShortcut($path)
     $target=[string]$lnk.TargetPath;$arguments=[string]$lnk.Arguments;$working=[string]$lnk.WorkingDirectory
-    if($target.StartsWith($root+'\',[StringComparison]::OrdinalIgnoreCase) -or ($working.TrimEnd('\') -ieq $root -and $arguments.IndexOf($root+'\',[StringComparison]::OrdinalIgnoreCase) -ge 0)){
+    if($target -ieq (Join-Path $installRoot "DotWake.exe") -or $target.StartsWith($root+'\',[StringComparison]::OrdinalIgnoreCase) -or ($working.TrimEnd('\') -ieq $root -and $arguments.IndexOf($root+'\',[StringComparison]::OrdinalIgnoreCase) -ge 0)){
         Remove-Item -LiteralPath $path -Force
     }
 }
@@ -52,12 +54,35 @@ function Invoke-Uninstall([bool]$keep) {
     $menu=Join-Path ([Environment]::GetFolderPath('Programs')) 'DotWake'
     foreach($n in 'Settings.lnk','Panel.lnk','Calibrate.lnk','Start listener.lnk','Stop listener.lnk','Uninstall.lnk'){Remove-ShortcutIfOwned (Join-Path $menu $n)}
     Remove-ShortcutIfOwned (Join-Path ([Environment]::GetFolderPath('Startup')) 'DotWake.lnk')
+    Remove-ShortcutIfOwned (Join-Path ([Environment]::GetFolderPath('Programs')) 'DotWake.lnk')
+    Remove-ShortcutIfOwned (Join-Path ([Environment]::GetFolderPath('DesktopDirectory')) 'DotWake.lnk')
     if((Test-Path -LiteralPath $menu -PathType Container) -and -not @(Get-ChildItem -LiteralPath $menu -Force).Count){Remove-Item -LiteralPath $menu -Force}
     $reg='HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\DotWake'
-    if(Test-Path -LiteralPath $reg){$registered=(Get-ItemProperty -LiteralPath $reg).InstallLocation;if($registered -and [IO.Path]::GetFullPath($registered).TrimEnd('\') -ieq $root){Remove-Item -LiteralPath $reg -Force}}
+    if(Test-Path -LiteralPath $reg){$registered=(Get-ItemProperty -LiteralPath $reg).InstallLocation;if($registered -and [IO.Path]::GetFullPath($registered).TrimEnd('\') -ieq $installRoot){Remove-Item -LiteralPath $reg -Force}}
     Remove-OwnedFile 'Uninstall.ps1'
     if($keep -or @(Get-ChildItem -LiteralPath $root -Force|Where-Object Name -ne '.dotwake-install').Count){[IO.File]::WriteAllText($marker,'uninstalled')}
     else{Remove-OwnedFile '.dotwake-install';if(-not @(Get-ChildItem -LiteralPath $root -Force).Count){Remove-Item -LiteralPath $root -Force}}
+    if($installRoot -ine $root){
+        $parentMarker=Join-Path $installRoot ".dotwake-install"
+        if(!(Test-Path -LiteralPath $parentMarker -PathType Leaf)){throw "Invalid parent installation marker."}
+        $compat=Join-Path $installRoot "runtime-state"
+        if(Test-Path -LiteralPath $compat -PathType Container){
+            $compatItem=Get-Item -LiteralPath $compat -Force
+            if(!($compatItem.Attributes -band [IO.FileAttributes]::ReparsePoint)){
+                foreach($name in "SetActivity.ps1","activity.txt"){
+                    $f=Join-Path $compat $name
+                    if(Test-Path -LiteralPath $f -PathType Leaf){$item=Get-Item -LiteralPath $f -Force;if(!($item.Attributes -band [IO.FileAttributes]::ReparsePoint)){Remove-Item -LiteralPath $f -Force}}
+                }
+                if(!@(Get-ChildItem -LiteralPath $compat -Force).Count){Remove-Item -LiteralPath $compat -Force}
+            }
+        }
+        foreach($name in "DotWake.exe","version.txt"){
+            $f=Join-Path $installRoot $name
+            if(Test-Path -LiteralPath $f -PathType Leaf){$item=Get-Item -LiteralPath $f -Force;if($item.Attributes -band [IO.FileAttributes]::ReparsePoint){throw "Refusing linked root file."};Remove-Item -LiteralPath $f -Force}
+        }
+        if($keep -or (Test-Path -LiteralPath $root) -or @(Get-ChildItem -LiteralPath $installRoot -Force|Where-Object Name -ne ".dotwake-install").Count){(Get-Item -LiteralPath $parentMarker -Force).Attributes=(Get-Item -LiteralPath $parentMarker -Force).Attributes -band (-bnot [IO.FileAttributes]::Hidden);[IO.File]::WriteAllText($parentMarker,"uninstalled")}
+        else{Remove-Item -LiteralPath $parentMarker -Force;if(!@(Get-ChildItem -LiteralPath $installRoot -Force).Count){Remove-Item -LiteralPath $installRoot -Force}}
+    }
 }
 function Round($c,[int]$d){
  $w=$c.Width;$h=$c.Height;$g=New-Object System.Drawing.Drawing2D.GraphicsPath

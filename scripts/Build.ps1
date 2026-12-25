@@ -18,3 +18,6 @@ foreach($helper in "HiddenCallControl","ParkChatWindow","WakeRefreshTransparentV
 }
 & $csc @base /target:winexe /win32icon:src\windows\DotWake.ico "/out:$stage\DotWakeTray.exe" /r:System.Drawing.dll /r:System.Windows.Forms.dll /r:System.Web.Extensions.dll src\windows\SpeechDebugWindow.cs src\windows\UpdateClient.cs src\windows\DotWakeTray.cs src\windows\WakeSettings.cs src\windows\VoicePhrases.cs
 if($LASTEXITCODE){throw "Tray build failed"}
+
+& $csc @base /target:winexe /win32icon:src\windows\DotWake.ico "/out:$stage\DotWake.exe" /r:System.Windows.Forms.dll src\windows\DotWakeLauncher.cs
+if($LASTEXITCODE){throw "Launcher build failed"}

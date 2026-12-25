@@ -126,3 +126,5 @@ In panel or tray Settings, choose **Check for updates**. DotWake checks this rep
 Speech diagnostics in Settings or the tray displays unrestricted live transcription and recent speech, the separate command recognizer result, and input level. The full-speech recognizer uses the selected language model only while the window is open and never triggers commands. It is active only while the diagnostic window is open; audio and recognized text are not saved. Turning off voice microphone control hides the two phrase fields and feedback volume.
 
 Japanese speech diagnostics displays readings in hiragana, using the local Janome dictionary. Japanese commands can also be compared by their full kana reading; unknown readings are marked rather than guessed. This changes text readability and command comparison, not the underlying Vosk acoustic model.
+
+Open **DotWake** from the Start menu, desktop shortcut or DotWake.exe in the installation directory. The launcher restarts the listener after a tray exit. Setup keeps application runtime files in the **app** subdirectory and shows a Launch button after updates. Settings use three tabs: Call, Microphone, and App.

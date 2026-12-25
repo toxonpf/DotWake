@@ -2,201 +2,134 @@ param([string]$Destination=(Join-Path $env:LOCALAPPDATA "DotWake"),[switch]$Auto
 $ErrorActionPreference="Stop"
 $ProgressPreference="SilentlyContinue"
 [Console]::OutputEncoding=[Text.Encoding]::UTF8
-$Destination=[IO.Path]::GetFullPath($Destination)
+$root=[IO.Path]::GetFullPath($Destination).TrimEnd('\')
+$app=Join-Path $root "app"
+$rootMarker=Join-Path $root ".dotwake-install"
 $version=[IO.File]::ReadAllText((Join-Path $PSScriptRoot "version.txt")).Trim()
+if($root -eq [IO.Path]::GetPathRoot($root).TrimEnd('\')){throw "Choose an application folder, not a drive root."}
 if($version -notmatch '^\d+\.\d+\.\d+(-beta)?$'){throw "Invalid installer version."}
-$restartListener=$false
-$rollback=$null
-$rollbackSafe=$false
-$backup=$null
-if($Update -and (!(Test-Path -LiteralPath "$Destination\.dotwake-install") -or ([IO.File]::ReadAllText("$Destination\.dotwake-install").Trim() -ne "installed"))){throw "Existing DotWake installation required for update."}
-if((Test-Path -LiteralPath $Destination) -and @(Get-ChildItem -LiteralPath $Destination -Force).Count){
-    $known=(Test-Path -LiteralPath "$Destination\.dotwake-install") -or ((Test-Path -LiteralPath "$Destination\WakeBackground.pyw") -and ((Test-Path -LiteralPath "$Destination\CallPanelV39.exe") -or (Test-Path -LiteralPath "$Destination\CallPanelV38.exe")) -and (Test-Path -LiteralPath "$Destination\requirements.txt"))
-    if(!$known){throw "Choose an empty directory or an existing DotWake installation."}
+if((Test-Path -LiteralPath $root) -and @(Get-ChildItem -LiteralPath $root -Force).Count){
+    if(!(Test-Path -LiteralPath $rootMarker -PathType Leaf)){throw "Choose an empty directory or an existing DotWake installation."}
+    if((Get-Content -LiteralPath $rootMarker -Raw).Trim() -notin @("installed","incomplete","uninstalled")){throw "Invalid installation marker."}
 }
-if(!$CopyOnly){
-    $bundle=Join-Path $PSScriptRoot "offline-python-runtime.zip"
-    if(!(Test-Path -LiteralPath $bundle)){throw "The installer is missing its private Python runtime. Download a complete DotWake installer."}
-    # Avoid replacing executable files while a call panel from this installation
-    # is active. Never end the ChatGPT call as part of setup.
-    $panelPath=Join-Path $Destination "CallPanelV39.exe"
-    $activePanel=@(Get-Process -Name CallPanelV39 -ErrorAction SilentlyContinue | Where-Object {$_.Path -eq $panelPath})
-    if($activePanel.Count){
-        if(!$Update){throw "Close the DotWake panel (not the ChatGPT call) and retry the update."}
-        foreach($panel in $activePanel){ if($panel.HasExited){continue}; $closed=$panel.CloseMainWindow(); if($closed -and $panel.WaitForExit(5000)){continue}; if(!$panel.HasExited -and $panel.Path -eq $panelPath){Stop-Process -InputObject $panel -Force; if(!$panel.WaitForExit(5000)){throw "DotWake panel is still running."}} }
-    }
-    $oldPython=Join-Path $Destination ".venv\Scripts\python.exe"
-    $oldScript=Join-Path $Destination "wake_loop.py"
-    if((Test-Path -LiteralPath $oldPython) -and (Test-Path -LiteralPath $oldScript)){
-        $rootPrefix=Join-Path $Destination ".venv\"
-        $oldProcesses=@(Get-Process -Name python,pythonw -ErrorAction SilentlyContinue | Where-Object {$_.Path -and $_.Path.StartsWith($rootPrefix,[StringComparison]::OrdinalIgnoreCase)})
-        if($oldProcesses.Count){
-            $restartListener=$Update
-            & $oldPython $oldScript --stop
-            foreach($proc in $oldProcesses){if(!$proc.WaitForExit(12000)){throw "DotWake is still stopping. Retry the update in a moment."}}
-        }
-    }
+if($Update -and (!(Test-Path -LiteralPath $rootMarker) -or (Get-Content -LiteralPath $rootMarker -Raw).Trim() -ne "installed")){throw "A previous installed version is required."}
+if(Test-Path -LiteralPath $root){$dir=Get-Item -LiteralPath $root;while($dir){if($dir.Attributes -band [IO.FileAttributes]::ReparsePoint){throw "Installation cannot use a junction or symbolic link."};$dir=$dir.Parent}}
+New-Item -ItemType Directory -Force -Path $root|Out-Null
+function Assert-UnderRoot([string]$path){
+    $resolved=(Resolve-Path -LiteralPath $path).ProviderPath
+    if(!$resolved.StartsWith($root+'\',[StringComparison]::OrdinalIgnoreCase)){throw "Refusing path outside DotWake."}
+    $item=Get-Item -LiteralPath $resolved -Force
+    if($item.Attributes -band [IO.FileAttributes]::ReparsePoint){throw "Refusing junction or symbolic link."}
+    if($item.PSIsContainer){foreach($child in Get-ChildItem -LiteralPath $resolved -Force){Assert-UnderRoot $child.FullName}}
 }
-if($Update){
-    foreach($proc in @(Get-Process -Name DotWakeTray,WakeState,WakeRefreshTransparentV2,HiddenCallControl,ParkChatWindow -ErrorAction SilentlyContinue | Where-Object {$_.Path -and $_.Path.StartsWith($Destination+"\",[StringComparison]::OrdinalIgnoreCase)})){
-        if(!$proc.WaitForExit(12000)){if($restartListener){Start-Process -WindowStyle Hidden -FilePath "$Destination\.venv\Scripts\pythonw.exe" -ArgumentList ([char]34+"$Destination\WakeBackground.pyw"+[char]34) -WorkingDirectory $Destination};throw "DotWake helper is still running. Retry the update."}
-    }
+$oldRoot=if(Test-Path -LiteralPath "$app\.dotwake-install" -PathType Leaf){$app}else{$root}
+$legacy=(($oldRoot -ieq $root) -and (Test-Path -LiteralPath "$root\WakeBackground.pyw") -and (Test-Path -LiteralPath $rootMarker))
+$oldRunning=@(Get-Process -Name python,pythonw -ErrorAction SilentlyContinue|Where-Object {$_.Path -and $_.Path.StartsWith($oldRoot+'\.venv\',[StringComparison]::OrdinalIgnoreCase)}).Count -gt 0
+$startupPath=Join-Path ([Environment]::GetFolderPath("Startup")) "DotWake.lnk"
+$hadStartup=$false
+if(!$NoShortcuts -and (Test-Path -LiteralPath $startupPath -PathType Leaf)){
+    $wsh=New-Object -ComObject WScript.Shell
+    $oldLink=$wsh.CreateShortcut($startupPath)
+    $hadStartup=($oldLink.TargetPath.StartsWith($root+'\',[StringComparison]::OrdinalIgnoreCase) -and $oldLink.Arguments -like '*WakeBackground.pyw*')
 }
-Write-Output "STAGE|1"
-New-Item -ItemType Directory -Path $Destination -Force | Out-Null
-$files=@("version.txt","Uninstall.ps1","BackgroundCall.py","CallControlActionV7.py","CallButton.ps1","dotwake.py","wake_loop.py","WakeBackground.pyw","ReconnectBackground.py","RecoverCallWindow.py","requirements.txt","Panel.cmd","PanelPreview.cmd","PanelStart.cmd","WakeLoop.cmd","StopWake.cmd","Calibrate.cmd","Settings.cmd","CallPanelV39.exe","DotWakeTray.exe","HiddenCallControl.exe","ParkChatWindow.exe","WakeRefreshTransparentV2.exe","WakeState.exe","README.md","THIRD-PARTY-NOTICES.md")
-$restoreFiles=$files+@(".dotwake-install","settings.txt","voice-mic.txt","voice-volume.txt","tray-visible.txt","call-button.json","runtime-state\SetActivity.ps1","VOSK-LICENSE.txt","autostart-requested")
-if($Update){
-    $rollback=Join-Path $Destination (".update-backup-"+[Guid]::NewGuid().ToString("N"))
-    New-Item -ItemType Directory -Path $rollback | Out-Null
-    foreach($file in $restoreFiles){
-        $src=Join-Path $Destination $file
-        if(Test-Path -LiteralPath $src -PathType Leaf){
-            $copy=Join-Path $rollback $file;New-Item -ItemType Directory -Force -Path (Split-Path -Parent $copy)|Out-Null
-            Copy-Item -LiteralPath $src -Destination $copy -Force
-        }
+function Stop-OldRuntime{
+    $panelPath=Join-Path $oldRoot "CallPanelV39.exe"
+    foreach($panel in @(Get-Process -Name CallPanelV39 -ErrorAction SilentlyContinue|Where-Object {$_.Path -eq $panelPath})){
+        if($panel.HasExited){continue};$closed=$panel.CloseMainWindow();if($closed -and $panel.WaitForExit(5000)){continue}
+        if(!$panel.HasExited -and $panel.Path -eq $panelPath){Stop-Process -InputObject $panel -Force;if(!$panel.WaitForExit(5000)){throw "DotWake panel is still running."}}
+    }
+    if($oldRunning){
+        $processes=@(Get-Process -Name python,pythonw -ErrorAction SilentlyContinue|Where-Object {$_.Path -and $_.Path.StartsWith($oldRoot+'\.venv\',[StringComparison]::OrdinalIgnoreCase)})
+        & "$oldRoot\.venv\Scripts\python.exe" "$oldRoot\wake_loop.py" --stop
+        foreach($proc in $processes){if(!$proc.WaitForExit(12000)){throw "DotWake listener is still stopping."}}
+    }
+    foreach($proc in @(Get-Process -Name DotWakeTray,WakeState,WakeRefreshTransparentV2,HiddenCallControl,ParkChatWindow -ErrorAction SilentlyContinue|Where-Object {$_.Path -and $_.Path.StartsWith($oldRoot+'\',[StringComparison]::OrdinalIgnoreCase)})){
+        if(!$proc.WaitForExit(12000)){throw "DotWake helper is still running."}
     }
 }
+function Start-Runtime([string]$folder){
+    if($oldRunning -and (Test-Path -LiteralPath "$folder\.venv\Scripts\pythonw.exe") -and (Test-Path -LiteralPath "$folder\call-button.json")){
+        Start-Process -WindowStyle Hidden -FilePath "$folder\.venv\Scripts\pythonw.exe" -ArgumentList ([char]34+"$folder\WakeBackground.pyw"+[char]34) -WorkingDirectory $folder
+    }
+}
+$moved=New-Object 'System.Collections.Generic.List[string]'
+$coreComplete=$false
 try{
-[IO.File]::WriteAllText("$Destination\.dotwake-install","incomplete")
-foreach($file in $files){Copy-Item -LiteralPath (Join-Path $PSScriptRoot $file) -Destination (Join-Path $Destination $file) -Force}
-foreach($name in "runtime-state","diagnostics"){New-Item -ItemType Directory -Path (Join-Path $Destination $name) -Force | Out-Null}
-Copy-Item -LiteralPath (Join-Path $PSScriptRoot "runtime-state\SetActivity.ps1") -Destination (Join-Path $Destination "runtime-state\SetActivity.ps1")
-if($CopyOnly){Write-Host "Copy test completed";return}
-Set-Location -LiteralPath $Destination
-Write-Output "STAGE|2"
-$runtime=Join-Path $Destination ".venv"
-$marker=Join-Path $runtime "dotwake-runtime.sha256"
-$python=Join-Path $runtime "Scripts\python.exe"
-$hash=(Get-FileHash -LiteralPath $bundle).Hash
-$candidateOK=(Test-Path -LiteralPath $marker) -and ([IO.File]::ReadAllText($marker).Trim() -eq $hash) -and (Test-Path -LiteralPath $python) -and (Test-Path -LiteralPath (Join-Path $runtime "Scripts\pythonw.exe"))
-function Test-PrivateRuntime([string]$exe){
-    & $exe -B -c "import sys,struct,vosk,sounddevice,pywinauto,pythoncom,win32api,comtypes,janome; assert sys.flags.isolated and sys.version_info[:2]==(3,12) and struct.calcsize('P')==8"
-    return ($LASTEXITCODE -eq 0)
-}
-$backup=$null
-if($candidateOK){$candidateOK=Test-PrivateRuntime $python}
-if(!$candidateOK){
-    $next=Join-Path $Destination (".venv-stage-"+[Guid]::NewGuid().ToString("N"))
-    New-Item -ItemType Directory -Force -Path $next | Out-Null
-    Add-Type -AssemblyName System.IO.Compression,System.IO.Compression.FileSystem
-    [IO.Compression.ZipFile]::ExtractToDirectory($bundle,$next)
-    if(!(Test-Path -LiteralPath "$next\Scripts\python.exe") -or !(Test-Path -LiteralPath "$next\Scripts\pythonw.exe")){throw "Invalid bundled Python runtime."}
-    if(Test-Path -LiteralPath $runtime){
-        $backup=Join-Path $Destination (".venv-backup-"+[Guid]::NewGuid().ToString("N"))
-        Move-Item -LiteralPath $runtime -Destination $backup
+    if(!$CopyOnly){Stop-OldRuntime}
+    if($legacy){
+        if((Test-Path -LiteralPath $app) -and @(Get-ChildItem -LiteralPath $app -Force).Count){throw "The new app directory is not empty."}
+        New-Item -ItemType Directory -Path $app -Force|Out-Null
+        $owned=@('.venv','__pycache__','vosk-model-small-en-us-0.15','vosk-model-small-ru-0.22','vosk-model-small-ja-0.22','avatar-v14-loops','avatar-v14-transitions','runtime-state','diagnostics','settings.txt','call-button.json','tray-visible.txt','voice-mic.txt','voice-volume.txt','tray-status.txt','tray-status.tmp','wake-loop.log','panel-action.txt','panel-lifecycle.txt','autostart-requested','BackgroundCall.py','Calibrate.cmd','CallButton.ps1','CallControlActionV7.py','CallPanelV39.exe','dotwake.py','DotWakeTray.exe','HiddenCallControl.exe','Panel.cmd','PanelPreview.cmd','PanelStart.cmd','ParkChatWindow.exe','README.md','ReconnectBackground.py','RecoverCallWindow.py','requirements.txt','Settings.cmd','StopWake.cmd','THIRD-PARTY-NOTICES.md','Uninstall.ps1','VOSK-LICENSE.txt','wake_loop.py','WakeBackground.pyw','WakeLoop.cmd','WakeRefreshTransparentV2.exe','WakeState.exe')
+        foreach($name in $owned){$from=Join-Path $root $name;if(Test-Path -LiteralPath $from){Assert-UnderRoot $from;Move-Item -LiteralPath $from -Destination (Join-Path $app $name);$moved.Add($name)}}
+        [IO.File]::WriteAllText("$app\.dotwake-install",[IO.File]::ReadAllText($rootMarker))
+    }else{New-Item -ItemType Directory -Force -Path $app|Out-Null}
+    if(!(Test-Path -LiteralPath $rootMarker)){[IO.File]::WriteAllText($rootMarker,"incomplete")}
+    $already=(Test-Path -LiteralPath "$app\.dotwake-install") -and (Get-Content -LiteralPath "$app\.dotwake-install" -Raw).Trim() -eq "installed"
+    $params=@{Destination=$app;Wizard=$true;NoShortcuts=$true;NoRestart=$true;Update=$already;CopyOnly=$CopyOnly;Autostart=$Autostart;Language=$Language}
+    if($LocalAppearance){$params.LocalAppearance=$LocalAppearance}
+    & (Join-Path $PSScriptRoot "InstallRuntime.ps1") @params
+    if($CopyOnly){return}
+    $coreComplete=$true
+    Copy-Item -LiteralPath (Join-Path $PSScriptRoot "DotWake.exe") -Destination "$root\DotWake.exe" -Force
+    foreach($meta in @($rootMarker,"$root\version.txt")){
+        if(Test-Path -LiteralPath $meta){$item=Get-Item -LiteralPath $meta -Force;$item.Attributes=$item.Attributes -band (-bnot [IO.FileAttributes]::Hidden)}
     }
-    try{
-        Move-Item -LiteralPath $next -Destination $runtime
-        if(!(Test-PrivateRuntime $python)){throw "Bundled Python dependencies failed their self-test."}
-        [IO.File]::WriteAllText($marker,$hash)
-    }catch{
-        if(Test-Path -LiteralPath $runtime){Move-Item -LiteralPath $runtime -Destination (Join-Path $Destination (".venv-failed-"+[Guid]::NewGuid().ToString("N")))}
-        if($backup -and (Test-Path -LiteralPath $backup)){Move-Item -LiteralPath $backup -Destination $runtime}
-        throw
-    }
-}
-Write-Output "STAGE|3"
-Write-Output "Private Python runtime and libraries verified."
-Write-Output "STAGE|4"
-foreach($entry in @(@{name="vosk-model-small-ru-0.22";archive="offline-model.zip"},@{name="vosk-model-small-en-us-0.15";archive="offline-model-en.zip"},@{name="vosk-model-small-ja-0.22";archive="offline-model-ja.zip"})){
-    $model=Join-Path $Destination $entry.name
-    $modelComplete=(Test-Path -LiteralPath "$model\am\final.mdl") -and (Test-Path -LiteralPath "$model\graph\HCLr.fst") -and (Test-Path -LiteralPath "$model\graph\Gr.fst")
-    if(!$modelComplete){
-        $archive=Join-Path $PSScriptRoot $entry.archive
-        if(!(Test-Path -LiteralPath $archive)){$archive=Join-Path $PSScriptRoot ("dist\"+$entry.archive)}
-        if(!(Test-Path -LiteralPath $archive)){throw "Offline Vosk model missing: $($entry.name)"}
-        Expand-Archive -LiteralPath $archive -DestinationPath $Destination -Force
-    }
-}
-$license=Join-Path $PSScriptRoot "offline-model-license.txt"
-if(!(Test-Path -LiteralPath $license)){$license=Join-Path $PSScriptRoot "dist\offline-model-license.txt"}
-if(Test-Path -LiteralPath $license){Copy-Item -LiteralPath $license -Destination "$Destination\VOSK-LICENSE.txt" -Force}
-if($LocalAppearance -and (Test-Path -LiteralPath $LocalAppearance)){
-    foreach($folder in "avatar-v14-loops","avatar-v14-transitions"){ $source=Join-Path $LocalAppearance $folder; $target=Join-Path $Destination $folder; if((Test-Path -LiteralPath $source) -and !(Test-Path -LiteralPath $target)){Copy-Item -LiteralPath $source -Destination $target -Recurse} }
-}
-Write-Output "STAGE|5"
-& ".\.venv\Scripts\python.exe" wake_loop.py --self-test
-if($LASTEXITCODE){throw "Model self-test failed."}
-Write-Output "STAGE|6"
-if(!$NoShortcuts){
-$wsh=New-Object -ComObject WScript.Shell
-function Make-Shortcut($file,$exe,$arguments){
-    $lnk=$wsh.CreateShortcut($file);$lnk.TargetPath=$exe;$lnk.Arguments=$arguments;$lnk.WorkingDirectory=$Destination;$lnk.Save()
-}
-$menu=Join-Path ([Environment]::GetFolderPath("Programs")) "DotWake"
-New-Item -ItemType Directory -Path $menu -Force | Out-Null
-Make-Shortcut (Join-Path $menu "Settings.lnk") "$Destination\CallPanelV39.exe" "--settings"
-Make-Shortcut (Join-Path $menu "Panel.lnk") "$Destination\CallPanelV39.exe" "--initiated"
-Make-Shortcut (Join-Path $menu "Calibrate.lnk") "$env:WINDIR\System32\WindowsPowerShell\v1.0\powershell.exe" ("-NoProfile -STA -WindowStyle Hidden -ExecutionPolicy Bypass -File "+[char]34+"$Destination\CallButton.ps1"+[char]34+" -Mode Calibrate -Language "+$Language)
-Make-Shortcut (Join-Path $menu "Start listener.lnk") "$Destination\.venv\Scripts\pythonw.exe" ([char]34+"$Destination\WakeBackground.pyw"+[char]34)
-Make-Shortcut (Join-Path $menu "Stop listener.lnk") "$env:WINDIR\System32\cmd.exe" ("/c "+[char]34+"$Destination\StopWake.cmd"+[char]34)
-Make-Shortcut (Join-Path $menu "Uninstall.lnk") "$env:WINDIR\System32\WindowsPowerShell\v1.0\powershell.exe" ("-NoProfile -STA -WindowStyle Hidden -ExecutionPolicy Bypass -File "+[char]34+"$Destination\Uninstall.ps1"+[char]34+" -Language "+$Language)
-}
-function Register-InstalledDotWake {
-    if($NoShortcuts){return}
-    $reg="HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\DotWake"
-    $psExe="$env:WINDIR\System32\WindowsPowerShell\v1.0\powershell.exe"
-    $command=[string][char]34+$psExe+[char]34+" -NoProfile -STA -WindowStyle Hidden -ExecutionPolicy Bypass -File "+[char]34+"$Destination\Uninstall.ps1"+[char]34+" -Language "+$Language
-    New-Item -Path $reg -Force|Out-Null
-    $values=@{DisplayName="DotWake";DisplayVersion=$version;Publisher="DotWake";InstallLocation=$Destination;DisplayIcon="$Destination\CallPanelV39.exe";UninstallString=$command;InstallDate=(Get-Date -Format "yyyyMMdd");URLInfoAbout="https://github.com/toxonpf/DotWake"}
-    foreach($v in $values.GetEnumerator()){New-ItemProperty -LiteralPath $reg -Name $v.Key -Value $v.Value -PropertyType String -Force|Out-Null}
-    foreach($v in "NoModify","NoRepair"){New-ItemProperty -LiteralPath $reg -Name $v -Value 1 -PropertyType DWord -Force|Out-Null}
-}
-if($Wizard){
-    $initialSettings=Join-Path $PSScriptRoot "setup-settings.txt"
-    if(Test-Path -LiteralPath $initialSettings){
-        $selected=[IO.File]::ReadAllLines($initialSettings)
-        if($selected.Length -ne 3){throw "Invalid setup preferences."}
-        if(Test-Path -LiteralPath "$Destination\settings.txt"){
-            $previous=[IO.File]::ReadAllLines("$Destination\settings.txt")
-            if($previous.Length -eq 3 -and $previous[0] -eq "auto"){$selected[0]="auto"}
+    [IO.File]::WriteAllText("$root\version.txt",$version)
+    [IO.File]::WriteAllText($rootMarker,"installed")
+    foreach($meta in @($rootMarker,"$root\version.txt")){(Get-Item -LiteralPath $meta -Force).Attributes=(Get-Item -LiteralPath $meta -Force).Attributes -bor [IO.FileAttributes]::Hidden}
+    if(!$NoShortcuts){
+        $wsh=New-Object -ComObject WScript.Shell
+        function Link([string]$file,[string]$exe,[string]$arguments,[string]$working){
+            if(Test-Path -LiteralPath $file){
+                $prior=$wsh.CreateShortcut($file);$work=([string]$prior.WorkingDirectory).TrimEnd('\')
+                if(!$prior.TargetPath.StartsWith($root+'\',[StringComparison]::OrdinalIgnoreCase) -and !(($work -ieq $root -or $work.StartsWith($root+'\',[StringComparison]::OrdinalIgnoreCase)) -and $prior.Arguments.IndexOf($root+'\',[StringComparison]::OrdinalIgnoreCase) -ge 0)){return}
+            }
+            $lnk=$wsh.CreateShortcut($file);$lnk.TargetPath=$exe;$lnk.Arguments=$arguments;$lnk.WorkingDirectory=$working;$lnk.Save()
         }
-        [IO.File]::WriteAllLines("$Destination\settings.txt",$selected,[Text.UTF8Encoding]::new($false))
+        $programs=[Environment]::GetFolderPath("Programs");$menu=Join-Path $programs "DotWake"
+        New-Item -ItemType Directory -Force -Path $menu|Out-Null
+        Link (Join-Path $programs "DotWake.lnk") "$root\DotWake.exe" "" $root
+        Link (Join-Path ([Environment]::GetFolderPath("DesktopDirectory")) "DotWake.lnk") "$root\DotWake.exe" "" $root
+        Link (Join-Path $menu "Start listener.lnk") "$root\DotWake.exe" "" $root
+        Link (Join-Path $menu "Settings.lnk") "$app\CallPanelV39.exe" "--settings" $app
+        Link (Join-Path $menu "Panel.lnk") "$app\CallPanelV39.exe" "--initiated" $app
+        $psExe="$env:WINDIR\System32\WindowsPowerShell\v1.0\powershell.exe"
+        Link (Join-Path $menu "Calibrate.lnk") $psExe ("-NoProfile -STA -WindowStyle Hidden -ExecutionPolicy Bypass -File "+[char]34+"$app\CallButton.ps1"+[char]34+" -Mode Calibrate -Language "+$Language) $app
+        Link (Join-Path $menu "Stop listener.lnk") "$env:WINDIR\System32\cmd.exe" ("/c "+[char]34+"$app\StopWake.cmd"+[char]34) $app
+        $uninstallArgs="-NoProfile -STA -WindowStyle Hidden -ExecutionPolicy Bypass -File "+[char]34+"$app\Uninstall.ps1"+[char]34+" -Language "+$Language
+        Link (Join-Path $menu "Uninstall.lnk") $psExe $uninstallArgs $app
+        if($hadStartup -or ($Autostart -and (Test-Path -LiteralPath "$app\call-button.json"))){
+            Link $startupPath "$app\.venv\Scripts\pythonw.exe" ([char]34+"$app\WakeBackground.pyw"+[char]34) $app
+        }
+        $reg="HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\DotWake"
+        New-Item -Path $reg -Force|Out-Null
+        $values=@{DisplayName="DotWake";DisplayVersion=$version;Publisher="DotWake";InstallLocation=$root;DisplayIcon="$root\DotWake.exe";UninstallString=([string][char]34+$psExe+[char]34+" "+$uninstallArgs);InstallDate=(Get-Date -Format "yyyyMMdd");URLInfoAbout="https://github.com/toxonpf/DotWake"}
+        foreach($entry in $values.GetEnumerator()){New-ItemProperty -LiteralPath $reg -Name $entry.Key -Value $entry.Value -PropertyType String -Force|Out-Null}
+        foreach($n in "NoModify","NoRepair"){New-ItemProperty -LiteralPath $reg -Name $n -Value 1 -PropertyType DWord -Force|Out-Null}
     }
-    if(Test-Path -LiteralPath (Join-Path $PSScriptRoot "setup-voice-mic.txt")){Copy-Item -LiteralPath (Join-Path $PSScriptRoot "setup-voice-mic.txt") -Destination "$Destination\voice-mic.txt" -Force}
-    if($Autostart){[IO.File]::WriteAllText("$Destination\autostart-requested","yes")}
-    [IO.File]::WriteAllText("$Destination\.dotwake-install","installed")
-    Register-InstalledDotWake
-    $rollbackSafe=$true
-    Write-Output "STAGE|7";return
-}
-Start-Process -FilePath "$Destination\CallPanelV39.exe" -ArgumentList "--settings" -Wait
-Write-Host "Open ChatGPT and the appropriate Dot chat without an active call."
-if((Read-Host "Calibrate now? (y/n)") -eq "y"){
-    & powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File "$Destination\CallButton.ps1" -Mode Calibrate -Language $Language
-}
-if(!$NoShortcuts -and $Autostart -and (Test-Path -LiteralPath "$Destination\call-button.json")){
-    Make-Shortcut (Join-Path ([Environment]::GetFolderPath("Startup")) "DotWake.lnk") "$Destination\.venv\Scripts\pythonw.exe" ([char]34+"$Destination\WakeBackground.pyw"+[char]34)
-}
-[IO.File]::WriteAllText("$Destination\.dotwake-install","installed")
-    Register-InstalledDotWake
-Write-Host "Installation complete. Start menu -> DotWake."
-if(!(Test-Path -LiteralPath "$Destination\call-button.json")){Write-Host "Calibrate before starting the listener. Autostart was not enabled."}
-
+    # Obsolete generated runtimes can be discarded only after the new runtime passed all checks.
+    foreach($folder in @($root,$app)){
+        foreach($dir in @(Get-ChildItem -LiteralPath $folder -Directory -Force|Where-Object {$_.Name -match '^\.venv-(backup|stage|failed)-[0-9a-f]{32}$'})){
+            try{Assert-UnderRoot $dir.FullName;Remove-Item -LiteralPath $dir.FullName -Recurse -Force}catch{Write-Output "Old generated backup left in place because cleanup was unsafe or unavailable."}
+        }
+    }
+    if($legacy){
+        foreach($n in @("CallPanelV38.exe","CallPanelV39-before-control-fix.exe","CallPanelV39-before-layout-motion.exe")){$f=Join-Path $root $n;if(Test-Path -LiteralPath $f -PathType Leaf){try{Assert-UnderRoot $f;Remove-Item -LiteralPath $f -Force}catch{}}}
+        # A legacy custom avatar integration may still use the old activity-script path.
+        if(Test-Path -LiteralPath "$app\avatar-v14-loops"){
+            $compat=Join-Path $root 'runtime-state'
+            New-Item -ItemType Directory -Force -Path $compat|Out-Null
+            Copy-Item -LiteralPath "$app\runtime-state\SetActivity.ps1" -Destination (Join-Path $compat 'SetActivity.ps1') -Force
+        }
+    }
+    Write-Output "STAGE|7"
 }catch{
-    $problem=$_
-    if($Update -and $rollback){
-        foreach($file in $restoreFiles){
-            $old=Join-Path $rollback $file;$target=Join-Path $Destination $file
-            if(Test-Path -LiteralPath $old -PathType Leaf){Copy-Item -LiteralPath $old -Destination $target -Force}
-            elseif((Test-Path -LiteralPath $target -PathType Leaf) -and $file -in $files){Remove-Item -LiteralPath $target -Force}
-        }
-        if($backup -and (Test-Path -LiteralPath $backup)){
-            if(Test-Path -LiteralPath $runtime){Move-Item -LiteralPath $runtime -Destination (Join-Path $Destination (".venv-failed-"+[Guid]::NewGuid().ToString("N")))}
-            Move-Item -LiteralPath $backup -Destination $runtime
-        }
-        $rollbackSafe=$true
-        Write-Output "Previous application files restored."
+    if(!$coreComplete -and $legacy){
+        for($i=$moved.Count-1;$i -ge 0;$i--){$n=$moved[$i];$from=Join-Path $app $n;if((Test-Path -LiteralPath $from) -and !(Test-Path -LiteralPath (Join-Path $root $n))){Move-Item -LiteralPath $from -Destination (Join-Path $root $n)}}
+        if(Test-Path -LiteralPath "$app\.dotwake-install"){Remove-Item -LiteralPath "$app\.dotwake-install" -Force}
+        if((Test-Path -LiteralPath $app) -and !@(Get-ChildItem -LiteralPath $app -Force).Count){Remove-Item -LiteralPath $app}
     }
-    throw $problem
+    throw
 }finally{
-    if($Update -and $restartListener -and (Test-Path -LiteralPath "$Destination\.dotwake-install") -and ([IO.File]::ReadAllText("$Destination\.dotwake-install").Trim() -eq "installed")){
-        Start-Process -WindowStyle Hidden -FilePath "$Destination\.venv\Scripts\pythonw.exe" -ArgumentList ([char]34+"$Destination\WakeBackground.pyw"+[char]34) -WorkingDirectory $Destination
-    }
-    if($rollbackSafe -and $rollback -and (Test-Path -LiteralPath $rollback)){
-        # The unique backup was created under this installation, never elsewhere.
-        $resolved=(Resolve-Path -LiteralPath $rollback).Path
-        if($resolved.StartsWith($Destination.TrimEnd('\')+"\.update-backup-",[StringComparison]::OrdinalIgnoreCase) -and ([IO.File]::ReadAllText("$Destination\.dotwake-install").Trim() -eq "installed")){Remove-Item -LiteralPath $resolved -Recurse -Force}
-    }
+    if(!$CopyOnly){if($coreComplete -or !$legacy -and (Test-Path -LiteralPath "$app\.dotwake-install")){Start-Runtime $app}else{Start-Runtime $oldRoot}}
 }
