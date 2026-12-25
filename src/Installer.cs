@@ -15,9 +15,9 @@ using System.Runtime.InteropServices;
 static class Installer {
  [STAThread] static int Main(string[] args){
   Application.EnableVisualStyles();Application.SetCompatibleTextRenderingDefault(false);
-  if(args.Length==1&&args[0]=="--verify"){using(var s=Assembly.GetExecutingAssembly().GetManifestResourceStream("DotWake.Payload"))using(var z=new ZipArchive(s,ZipArchiveMode.Read))return z.GetEntry("Install.ps1")!=null&&z.GetEntry("CallPanelV38.exe")!=null&&z.GetEntry("offline-model.zip")!=null&&z.GetEntry("offline-model-en.zip")!=null&&z.GetEntry("offline-model-license.txt")!=null&&z.GetEntry("wheelhouse/vosk-0.3.45-py3-none-win_amd64.whl")!=null&&z.GetEntry("settings.txt")==null&&z.GetEntry("call-button.json")==null?0:1;}
-  using(var f=new Wizard(args.Length==1&&(args[0]=="--preview"||args[0]=="--render-motion-test"))){
-   if(args.Length==1&&(args[0]=="--render-preview"||args[0]=="--render-preview-ru")){if(args[0]=="--render-preview-ru")f.SetLocale(false);f.RenderPreviews();return 0;}if(args.Length==1&&args[0]=="--render-motion-test"){f.RenderMotionTest();return 0;}
+  if(args.Length==1&&args[0]=="--verify"){using(var s=Assembly.GetExecutingAssembly().GetManifestResourceStream("DotWake.Payload"))using(var z=new ZipArchive(s,ZipArchiveMode.Read))return z.GetEntry("Install.ps1")!=null&&z.GetEntry("CallPanelV39.exe")!=null&&z.GetEntry("offline-model.zip")!=null&&z.GetEntry("offline-model-en.zip")!=null&&z.GetEntry("offline-model-license.txt")!=null&&z.GetEntry("wheelhouse/vosk-0.3.45-py3-none-win_amd64.whl")!=null&&z.GetEntry("settings.txt")==null&&z.GetEntry("call-button.json")==null?0:1;}
+  using(var f=new Wizard(args.Length==1&&(args[0]=="--preview"||args[0]=="--render-motion-test"||args[0]=="--render-local-docs"||args[0]=="--render-local-docs-ru"))){
+   if(args.Length==1&&(args[0]=="--render-preview"||args[0]=="--render-preview-ru")){if(args[0]=="--render-preview-ru")f.SetLocale(false);f.RenderPreviews();return 0;}if(args.Length==1&&args[0]=="--render-motion-test"){f.RenderMotionTest();return 0;}if(args.Length==1&&(args[0]=="--render-local-docs"||args[0]=="--render-local-docs-ru")){if(args[0]=="--render-local-docs-ru")f.SetLocale(false);f.RenderLocalDocs();return 0;}
    Application.Run(f);
   }return 0;
  }
@@ -37,7 +37,7 @@ sealed class Wizard : Form {
  readonly string[] ruStages={"Подготавливаем файлы","Копируем приложение","Создаём окружение Python","Устанавливаем библиотеки","Распаковываем модель речи","Проверяем распознавание","Создаём ярлыки","Готово"}; readonly string[] enStages={"Preparing files","Copying DotWake","Creating Python environment","Installing dependencies","Unpacking speech model","Testing recognition","Creating shortcuts","Done"}; string[] stages {get{return english?enStages:ruStages;}}
  readonly bool demo; public Wizard(bool preview=false){demo=preview;if(!demo){try{var saved=File.ReadAllLines(Path.Combine(destination,"settings.txt"),Encoding.UTF8);if(saved.Length==3){name=saved[1];phrase=saved[2];}}catch{}}
   Text="DotWake Setup";StartPosition=FormStartPosition.CenterScreen;FormBorderStyle=FormBorderStyle.None;ClientSize=new Size(840,500);MinimumSize=Size;MaximizeBox=false;BackColor=Bg;ForeColor=Ink;Font=new Font("Segoe UI",10);AutoScaleMode=AutoScaleMode.Dpi;DoubleBuffered=true;
-  var sidebar=new BrandPanel();brand=sidebar;sidebar.Bounds=new Rectangle(0,0,272,500);sidebar.Page=()=>page;sidebar.LocalArt=demo;Controls.Add(sidebar);sidebar.MouseDown+=DragWindow;
+  var sidebar=new BrandPanel();brand=sidebar;sidebar.Bounds=new Rectangle(0,0,272,500);sidebar.Page=()=>page;sidebar.LocalArt=demo||File.Exists(Path.Combine(AppDomain.CurrentDomain.BaseDirectory,"local-avatar.png"));Controls.Add(sidebar);sidebar.MouseDown+=DragWindow;
   content.Bounds=new Rectangle(294,18,500,410);content.BackColor=Bg;Controls.Add(content);content.MouseDown+=DragWindow;
   footer.Bounds=new Rectangle(308,453,155,26);footer.ForeColor=Muted;footer.Font=new Font("Segoe UI",9);Controls.Add(footer);
   back=MakeButton(T("Назад","Back"),new Rectangle(582,440,104,44),false);next=MakeButton(T("Далее","Next"),new Rectangle(696,440,122,44),true);close=MakeButton(T("Отмена","Cancel"),new Rectangle(470,440,104,44),false);Controls.AddRange(new Control[]{back,next,close});
@@ -94,7 +94,7 @@ sealed class Wizard : Form {
   }
   content.ResumeLayout(true);Invalidate(true);if(oldFrame!=null){var newFrame=CaptureContent();transition=new PageTransition(oldFrame,newFrame,direction);transition.Bounds=content.ClientRectangle;content.Controls.Add(transition);transition.BringToFront();transition.Finished+=delegate{if(transition!=null){var t=transition;transition=null;t.Dispose();}};}
  }
- static bool ExistingDotWake(string dest){return File.Exists(Path.Combine(dest,".dotwake-install"))||(File.Exists(Path.Combine(dest,"WakeBackground.pyw"))&&File.Exists(Path.Combine(dest,"CallPanelV38.exe"))&&File.Exists(Path.Combine(dest,"requirements.txt")));}
+ static bool ExistingDotWake(string dest){return File.Exists(Path.Combine(dest,".dotwake-install"))||(File.Exists(Path.Combine(dest,"WakeBackground.pyw"))&&(File.Exists(Path.Combine(dest,"CallPanelV39.exe"))||File.Exists(Path.Combine(dest,"CallPanelV38.exe")))&&File.Exists(Path.Combine(dest,"requirements.txt")));}
  void Advance(){
   if(page==0){ShowPage(1);return;}if(page==3){Close();return;}if(page!=1)return;
   StoreFields();try{
@@ -125,9 +125,9 @@ sealed class Wizard : Form {
   try{
    Directory.CreateDirectory(temp);
    using(var s=Assembly.GetExecutingAssembly().GetManifestResourceStream("DotWake.Payload"))using(var z=new ZipArchive(s,ZipArchiveMode.Read))z.ExtractToDirectory(temp);
-   File.WriteAllLines(Path.Combine(temp,"setup-settings.txt"),new[]{"manual",name,phrase},new UTF8Encoding(false));
+   File.WriteAllLines(Path.Combine(temp,"setup-settings.txt"),new[]{"manual",name,phrase},new UTF8Encoding(false)); string localAppearance=Path.Combine(AppDomain.CurrentDomain.BaseDirectory,"local-appearance");
    var script=Path.Combine(temp,"Install.ps1");
-   var psi=new ProcessStartInfo{FileName="powershell.exe",Arguments="-NoLogo -NoProfile -NonInteractive -ExecutionPolicy Bypass -File \""+script+"\" -Destination \""+destination+"\" -Wizard"+(startup?" -Autostart":""),UseShellExecute=false,CreateNoWindow=true,WorkingDirectory=temp,RedirectStandardOutput=true,RedirectStandardError=true,StandardOutputEncoding=Encoding.UTF8,StandardErrorEncoding=Encoding.UTF8};
+   var psi=new ProcessStartInfo{FileName="powershell.exe",Arguments="-NoLogo -NoProfile -NonInteractive -ExecutionPolicy Bypass -File \""+script+"\" -Destination \""+destination+"\" -Wizard"+(startup?" -Autostart":"")+(Directory.Exists(localAppearance)?" -LocalAppearance \""+localAppearance+"\"":""),UseShellExecute=false,CreateNoWindow=true,WorkingDirectory=temp,RedirectStandardOutput=true,RedirectStandardError=true,StandardOutputEncoding=Encoding.UTF8,StandardErrorEncoding=Encoding.UTF8};
    using(var proc=new Process{StartInfo=psi}){
     proc.OutputDataReceived+=(sender,e)=>PostLine(e.Data);proc.ErrorDataReceived+=(sender,e)=>PostLine(e.Data);
     proc.Start();proc.BeginOutputReadLine();proc.BeginErrorReadLine();proc.WaitForExit();
@@ -147,9 +147,16 @@ sealed class Wizard : Form {
   CaptureLocal(dir,"motion");ShowPage(1);Application.DoEvents();System.Threading.Thread.Sleep(70);Application.DoEvents();CaptureLocal(dir,"transition");sw.Restart();while(sw.ElapsedMilliseconds<280){Application.DoEvents();System.Threading.Thread.Sleep(15);}CaptureLocal(dir,"settings");
  }
  void CaptureLocal(string dir,string name){using(var b=new Bitmap(Width,Height)){DrawToBitmap(b,new Rectangle(0,0,Width,Height));b.Save(Path.Combine(dir,name+".png"));}}
+ public void RenderLocalDocs(){
+  destination=@"C:\Users\Example\AppData\Local\DotWake";ShowInTaskbar=false;Opacity=0;StartPosition=FormStartPosition.Manual;Location=new Point(-30000,-30000);Show();Application.DoEvents();rendering=true;
+  string dir=Path.Combine(AppDomain.CurrentDomain.BaseDirectory,english?"local-docs-en":"local-docs-ru");Directory.CreateDirectory(dir);
+  for(int i=0;i<4;i++){stage=4;success=true;ShowPage(i);Application.DoEvents();CaptureLocal(dir,"step-"+(i+1));}
+  ShowPage(0);Application.DoEvents();brand.BeginDemoMotion();string frames=Path.Combine(dir,"frames");Directory.CreateDirectory(frames);
+  var sw=Stopwatch.StartNew();for(int i=0;i<114;i++){while(sw.ElapsedMilliseconds<i*84){Application.DoEvents();System.Threading.Thread.Sleep(8);}Application.DoEvents();CaptureLocal(frames,i.ToString("D3"));}
+ }
  public void SetLocale(bool en){english=en;if(phrase=="hey dot"||phrase=="привет дот")phrase=en?"hey dot":"привет дот";ShowPage(page);}
  public void RenderPreviews(){
-  rendering=true;destination=@"C:\Users\Example\AppData\Local\DotWake";ShowInTaskbar=false;Opacity=0;StartPosition=FormStartPosition.Manual;Location=new Point(-30000,-30000);Show();Application.DoEvents();string dir=Path.Combine(AppDomain.CurrentDomain.BaseDirectory,english?"setup-previews":"setup-previews-ru");Directory.CreateDirectory(dir);
+  rendering=true;brand.LocalArt=false;destination=@"C:\Users\Example\AppData\Local\DotWake";ShowInTaskbar=false;Opacity=0;StartPosition=FormStartPosition.Manual;Location=new Point(-30000,-30000);Show();Application.DoEvents();string dir=Path.Combine(AppDomain.CurrentDomain.BaseDirectory,english?"setup-previews":"setup-previews-ru");Directory.CreateDirectory(dir);
   for(int i=0;i<4;i++){stage=4;success=true;ShowPage(i);Application.DoEvents();using(var b=new Bitmap(Width,Height)){DrawToBitmap(b,new Rectangle(0,0,Width,Height));b.Save(Path.Combine(dir,"step-"+(i+1)+".png"));}}
  }
  Bitmap CaptureContent(){var b=new Bitmap(content.Width,content.Height,PixelFormat.Format32bppPArgb);content.DrawToBitmap(b,content.ClientRectangle);return b;}
@@ -190,6 +197,7 @@ sealed class Wizard : Form {
  sealed class BrandPanel:Panel{
   public Func<int> Page;public bool LocalArt;public bool English=true;
   Bitmap cached,clip;int[] times;int frame,lastClip=-1;long motionStart=-1,nextDue;int motionKind;double pose;readonly Stopwatch clock=Stopwatch.StartNew();readonly Random rng=new Random();readonly Timer motionTimer=new Timer{Interval=33};
+  public void BeginDemoMotion(){nextDue=clock.ElapsedMilliseconds;TickMotion();}
   public BrandPanel(){BackColor=Side;DoubleBuffered=true;nextDue=2000+rng.Next(900,2600);motionTimer.Tick+=delegate{TickMotion();};motionTimer.Start();}
   protected override void Dispose(bool disposing){if(disposing){motionTimer.Stop();motionTimer.Dispose();if(cached!=null)cached.Dispose();if(clip!=null)clip.Dispose();}base.Dispose(disposing);}
   void TickMotion(){

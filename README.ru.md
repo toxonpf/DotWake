@@ -47,6 +47,8 @@
 
 ## Управление
 
+<div align="center"><img src="docs/settings.png" alt="Встроенные настройки внутри панели звонка" width="332"></div>
+
 | Действие | Где находится |
 | :--- | :--- |
 | Запустить слушатель | Пуск → DotWake → Start listener |

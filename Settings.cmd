@@ -1,2 +1,2 @@
 @echo off
-start "" "%~dp0CallPanelV38.exe" --settings
+start "" "%~dp0CallPanelV39.exe" --settings

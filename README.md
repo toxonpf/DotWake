@@ -47,11 +47,13 @@ The requirements are Windows x64, **Python 3.12 x64**, the official ChatGPT app 
 
 ### Everyday use
 
+<div align="center"><img src="docs/settings.png" alt="Settings expanded inside the floating call panel" width="332"></div>
+
 | Action | Where to find it |
 | :--- | :--- |
 | Start listening | Start menu → DotWake → Start listener |
 | Stop listening | Start menu → DotWake → Stop listener |
-| Change name or phrase | Right-click the panel → Settings |
+| Change name or phrase | Right-click the panel → Settings (inline) |
 | Open or restore ChatGPT | Panel menu / Open and minimize |
 | Close the panel without hanging up | Right-click the panel → Close panel |
 

@@ -78,7 +78,7 @@ def main():
         return 0
     code = subprocess.run(['powershell.exe','-NoLogo','-NoProfile','-STA','-File',str(ROOT/'CallButton.ps1'),'-Mode','BackgroundInvoke' if args.background else 'Invoke'], cwd=ROOT).returncode
     if code == 0 and args.panel:
-        subprocess.Popen([str(ROOT / 'CallPanelV38.exe'), '--initiated', '--started-ms', str(time.time_ns()//1000000)], cwd=ROOT)
+        subprocess.Popen([str(ROOT / 'CallPanelV39.exe'), '--initiated', '--started-ms', str(time.time_ns()//1000000)], cwd=ROOT)
         if args.background:
             subprocess.Popen([str(ROOT / "WakeRefreshTransparentV2.exe")], cwd=ROOT, creationflags=0x08000000)
     return code

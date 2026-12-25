@@ -1,10 +1,10 @@
-﻿param([string]$Destination=(Join-Path $env:LOCALAPPDATA "DotWake"),[switch]$Autostart,[switch]$CopyOnly,[switch]$Wizard,[switch]$NoShortcuts)
+﻿param([string]$Destination=(Join-Path $env:LOCALAPPDATA "DotWake"),[switch]$Autostart,[switch]$CopyOnly,[switch]$Wizard,[switch]$NoShortcuts,[string]$LocalAppearance)
 $ErrorActionPreference="Stop"
 $ProgressPreference="SilentlyContinue"
 [Console]::OutputEncoding=[Text.Encoding]::UTF8
 $Destination=[IO.Path]::GetFullPath($Destination)
 if((Test-Path -LiteralPath $Destination) -and @(Get-ChildItem -LiteralPath $Destination -Force).Count){
-    $known=(Test-Path -LiteralPath "$Destination\.dotwake-install") -or ((Test-Path -LiteralPath "$Destination\WakeBackground.pyw") -and (Test-Path -LiteralPath "$Destination\CallPanelV38.exe") -and (Test-Path -LiteralPath "$Destination\requirements.txt"))
+    $known=(Test-Path -LiteralPath "$Destination\.dotwake-install") -or ((Test-Path -LiteralPath "$Destination\WakeBackground.pyw") -and ((Test-Path -LiteralPath "$Destination\CallPanelV39.exe") -or (Test-Path -LiteralPath "$Destination\CallPanelV38.exe")) -and (Test-Path -LiteralPath "$Destination\requirements.txt"))
     if(!$known){throw "Choose an empty directory or an existing DotWake installation."}
 }
 if(!$CopyOnly){
@@ -18,7 +18,7 @@ if($LASTEXITCODE){throw "Python 3.12 required."}
 Write-Output "STAGE|1"
 New-Item -ItemType Directory -Path $Destination -Force | Out-Null
 [IO.File]::WriteAllText("$Destination\.dotwake-install","incomplete")
-$files=@("BackgroundCall.py","CallControlActionV7.py","CallButton.ps1","dotwake.py","wake_loop.py","WakeBackground.pyw","ReconnectBackground.py","RecoverCallWindow.py","requirements.txt","Panel.cmd","PanelPreview.cmd","PanelStart.cmd","WakeLoop.cmd","StopWake.cmd","Calibrate.cmd","Settings.cmd","CallPanelV38.exe","HiddenCallControl.exe","ParkChatWindow.exe","WakeRefreshTransparentV2.exe","WakeState.exe","README.md","THIRD-PARTY-NOTICES.md")
+$files=@("BackgroundCall.py","CallControlActionV7.py","CallButton.ps1","dotwake.py","wake_loop.py","WakeBackground.pyw","ReconnectBackground.py","RecoverCallWindow.py","requirements.txt","Panel.cmd","PanelPreview.cmd","PanelStart.cmd","WakeLoop.cmd","StopWake.cmd","Calibrate.cmd","Settings.cmd","CallPanelV39.exe","HiddenCallControl.exe","ParkChatWindow.exe","WakeRefreshTransparentV2.exe","WakeState.exe","README.md","THIRD-PARTY-NOTICES.md")
 foreach($file in $files){Copy-Item -LiteralPath (Join-Path $PSScriptRoot $file) -Destination (Join-Path $Destination $file) -Force}
 foreach($name in "runtime-state","diagnostics"){New-Item -ItemType Directory -Path (Join-Path $Destination $name) -Force | Out-Null}
 Copy-Item -LiteralPath (Join-Path $PSScriptRoot "runtime-state\SetActivity.ps1") -Destination (Join-Path $Destination "runtime-state\SetActivity.ps1")
@@ -48,6 +48,9 @@ foreach($entry in @(@{name="vosk-model-small-ru-0.22";archive="offline-model.zip
 $license=Join-Path $PSScriptRoot "offline-model-license.txt"
 if(!(Test-Path -LiteralPath $license)){$license=Join-Path $PSScriptRoot "dist\offline-model-license.txt"}
 if(Test-Path -LiteralPath $license){Copy-Item -LiteralPath $license -Destination "$Destination\VOSK-LICENSE.txt" -Force}
+if($LocalAppearance -and (Test-Path -LiteralPath $LocalAppearance)){
+    foreach($folder in "avatar-v14-loops","avatar-v14-transitions"){ $source=Join-Path $LocalAppearance $folder; $target=Join-Path $Destination $folder; if((Test-Path -LiteralPath $source) -and !(Test-Path -LiteralPath $target)){Copy-Item -LiteralPath $source -Destination $target -Recurse} }
+}
 Write-Output "STAGE|5"
 & ".\.venv\Scripts\python.exe" wake_loop.py --self-test
 if($LASTEXITCODE){throw "Model self-test failed."}
@@ -59,8 +62,8 @@ function Make-Shortcut($file,$exe,$arguments){
 }
 $menu=Join-Path ([Environment]::GetFolderPath("Programs")) "DotWake"
 New-Item -ItemType Directory -Path $menu -Force | Out-Null
-Make-Shortcut (Join-Path $menu "Settings.lnk") "$Destination\CallPanelV38.exe" "--settings"
-Make-Shortcut (Join-Path $menu "Panel.lnk") "$Destination\CallPanelV38.exe" "--initiated"
+Make-Shortcut (Join-Path $menu "Settings.lnk") "$Destination\CallPanelV39.exe" "--settings"
+Make-Shortcut (Join-Path $menu "Panel.lnk") "$Destination\CallPanelV39.exe" "--initiated"
 Make-Shortcut (Join-Path $menu "Calibrate.lnk") "$env:WINDIR\System32\cmd.exe" ("/c "+[char]34+"$Destination\Calibrate.cmd"+[char]34)
 Make-Shortcut (Join-Path $menu "Start listener.lnk") "$Destination\.venv\Scripts\pythonw.exe" ([char]34+"$Destination\WakeBackground.pyw"+[char]34)
 Make-Shortcut (Join-Path $menu "Stop listener.lnk") "$env:WINDIR\System32\cmd.exe" ("/c "+[char]34+"$Destination\StopWake.cmd"+[char]34)
@@ -72,7 +75,7 @@ if($Wizard){
     [IO.File]::WriteAllText("$Destination\.dotwake-install","installed")
     Write-Output "STAGE|7";return
 }
-Start-Process -FilePath "$Destination\CallPanelV38.exe" -ArgumentList "--settings" -Wait
+Start-Process -FilePath "$Destination\CallPanelV39.exe" -ArgumentList "--settings" -Wait
 Write-Host "Open ChatGPT and the appropriate Dot chat without an active call."
 if((Read-Host "Calibrate now? (y/n)") -eq "y"){
     & powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File "$Destination\CallButton.ps1" -Mode Calibrate

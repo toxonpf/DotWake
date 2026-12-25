@@ -9,17 +9,17 @@ using UIA = System.Windows.Automation;
 internal static class Program {
     [STAThread]
     static void Main(string[] args) {
-        if(args.Length==1&&args[0]=="--activity-self-test"){CallPanel.TestActivitySignals();WakeSettings.Test();return;} if(args.Length==1&&args[0]=="--settings"){Application.EnableVisualStyles();Application.SetCompatibleTextRenderingDefault(false);WakeSettings.Edit(null);return;}
+        if(args.Length==1&&args[0]=="--activity-self-test"){CallPanel.TestActivitySignals();WakeSettings.Test();return;} if(args.Length==1&&args[0]=="--render-settings-preview"){Application.EnableVisualStyles();Application.SetCompatibleTextRenderingDefault(false);WakeSettings.Render();return;} if(args.Length==1&&args[0]=="--settings"){try{using(var signal=EventWaitHandle.OpenExisting(@"Local\DotWake.OpenSettings")){signal.Set();return;}}catch(WaitHandleCannotBeOpenedException){}Application.EnableVisualStyles();Application.SetCompatibleTextRenderingDefault(false);WakeSettings.Edit(null);return;}
         bool preview = args.Length == 1 && args[0] == "--preview";
         bool initiated=Array.IndexOf(args,"--initiated")>=0;
         int startedIndex=Array.IndexOf(args,"--started-ms");long startedMs=0;
         if(startedIndex>=0&&startedIndex+1<args.Length)long.TryParse(args[startedIndex+1],out startedMs);
         bool created;
-        using (var mutex = new Mutex(true, (args.Length==1 && args[0]=="--render-preview") ? @"Local\DotWake.RenderPreview" : @"Local\DotWake.CallPanel", out created)) {
+        using (var mutex = new Mutex(true, (args.Length==1 && (args[0]=="--render-preview"||args[0]=="--test-inline")) ? @"Local\DotWake.RenderPreview" : @"Local\DotWake.CallPanel", out created)) {
             if (!created) return;
             Application.EnableVisualStyles();
             Application.SetCompatibleTextRenderingDefault(false);
-            if(args.Length==1 && args[0]=="--render-preview"){using(var panel=new CallPanel(true)){panel.RenderPreviews();}return;} Application.Run(new CallPanel(preview,initiated,startedMs));
+            if(args.Length==1 && args[0]=="--render-preview"){using(var panel=new CallPanel(true)){panel.RenderPreviews();}return;}if(args.Length==1&&args[0]=="--test-inline"){using(var panel=new CallPanel(true)){panel.TestInline();}return;} Application.Run(new CallPanel(preview,initiated,startedMs));
         }
     }
 }
@@ -29,7 +29,7 @@ internal sealed class CallPanel : Form {
     static readonly Color Red = Color.FromArgb(224, 46, 42);
     static readonly Color TextColor = Color.FromArgb(250, 249, 248);
     static readonly Color Secondary = Color.FromArgb(203, 198, 196);
-    readonly bool preview, initiated; WakeSettings settings=WakeSettings.Read(); string detectedName; string DisplayName {get{return settings.Automatic&&!String.IsNullOrWhiteSpace(detectedName)?detectedName:settings.Name;}} void EditWakeSettings(){if(WakeSettings.Edit(this)){settings=WakeSettings.Read();title.Text=DisplayName;}}
+    readonly bool preview, initiated; WakeSettings settings=WakeSettings.Read(); string detectedName; string DisplayName {get{return settings.Automatic&&!String.IsNullOrWhiteSpace(detectedName)?detectedName:settings.Name;}} void EditWakeSettings(){ShowInlineSettings();}
     readonly Label title, clock;
     readonly Button mic, end, openFallback, backgroundFallback; bool fallbackShown, controlsRevealed;
     readonly PanelTip tips;
@@ -75,7 +75,7 @@ internal sealed class CallPanel : Form {
     int avatarState=-1, avatarFrameCount=1, avatarOffset, lastAvatarFrame=-1;
     int transitionFirst, transitionCount, transitionEnd, pendingAvatar=-1;
     readonly Stopwatch animationClock=Stopwatch.StartNew();
-    readonly Stopwatch drawerClock=new Stopwatch(); DrawerRow[] drawerRows; int drawerBase=122, drawerHeight=284, drawerFrom, drawerTo; bool drawerOpen, drawerAnchorBottom; int drawerFixedEdge; Bitmap drawerSnapshot;
+    readonly Stopwatch drawerClock=new Stopwatch(); DrawerRow[] drawerRows; int drawerBase=122, drawerHeight=284, drawerFrom, drawerTo; bool drawerOpen, drawerAnchorBottom; int drawerFixedEdge; Bitmap drawerSnapshot; WakeSettings.InlineSettings settingsPanel; bool settingsOpen,pendingSettings; EventWaitHandle settingsSignal;
     Rectangle AvatarSource(int frame){return new Rectangle((frame%12)*64,(frame/12)*64,64,64);}
     int CurrentAvatarFrame() {
         int tick=(preview||confirmed)?(int)(animationClock.Elapsed.TotalSeconds*30):0;
@@ -108,7 +108,28 @@ internal sealed class CallPanel : Form {
         var result=new Bitmap(24,24,System.Drawing.Imaging.PixelFormat.Format32bppArgb);
         using(var g=Graphics.FromImage(result))using(var p=new Pen(type==1?Red:Color.White,2)){
             g.SmoothingMode=SmoothingMode.AntiAlias;p.StartCap=LineCap.Round;p.EndCap=LineCap.Round;p.LineJoin=LineJoin.Round;
-            if(type==2){g.DrawArc(p,3,8,18,12,198,144);g.DrawLine(p,3,11,3,15);g.DrawLine(p,21,11,21,15);}
+            if(type==2){
+                using(var handset=new GraphicsPath())using(var ink=new SolidBrush(Color.White)){
+                    handset.StartFigure();
+                    handset.AddBezier(1.4f,12.9f,3.8f,8.7f,7.9f,6.2f,12f,6.2f);
+                    handset.AddBezier(12f,6.2f,16.1f,6.2f,20.2f,8.7f,22.6f,12.9f);
+                    handset.AddBezier(22.6f,12.9f,23.4f,14.1f,23.1f,15.5f,21.8f,16.2f);
+                    handset.AddLine(21.8f,16.2f,19.3f,17.7f);
+                    handset.AddBezier(19.3f,17.7f,18.6f,18.1f,17.8f,18f,17.2f,17.4f);
+                    handset.AddLine(17.2f,17.4f,14.9f,15f);
+                    handset.AddBezier(14.9f,15f,14.5f,14.5f,14.6f,13.9f,15f,13.4f);
+                    handset.AddLine(15f,13.4f,16.1f,12.1f);
+                    handset.AddBezier(16.1f,12.1f,14.8f,11.2f,13.4f,10.8f,12f,10.8f);
+                    handset.AddBezier(12f,10.8f,10.6f,10.8f,9.2f,11.2f,7.9f,12.1f);
+                    handset.AddLine(7.9f,12.1f,9f,13.4f);
+                    handset.AddBezier(9f,13.4f,9.4f,13.9f,9.5f,14.5f,9.1f,15f);
+                    handset.AddLine(9.1f,15f,6.8f,17.4f);
+                    handset.AddBezier(6.8f,17.4f,6.2f,18f,5.4f,18.1f,4.7f,17.7f);
+                    handset.AddLine(4.7f,17.7f,2.2f,16.2f);
+                    handset.AddBezier(2.2f,16.2f,.9f,15.5f,.6f,14.1f,1.4f,12.9f);
+                    handset.CloseFigure();g.FillPath(ink,handset);
+                }
+            }
             else{using(var shape=Round(new Rectangle(9,3,6,13),3))g.DrawPath(p,shape);g.DrawArc(p,5,6,14,13,0,180);g.DrawLine(p,12,19,12,22);if(type==1)g.DrawLine(p,4,3,20,21);}
         }return result;
     }
@@ -164,7 +185,7 @@ internal sealed class CallPanel : Form {
         public bool Active, ActiveMarker, Muted, Available, MicReady, EndReady, StartReady; public int Hwnd, Pid; public int? OfficialElapsed; public string DotName;
     }
     public CallPanel(bool isPreview, bool initiatedCall=false, long startedMs=0) {
-        preview = isPreview;initiated=initiatedCall;activityNotBefore=startedMs>0?startedMs-1000:UnixMilliseconds()-3000;
+        preview = isPreview;initiated=initiatedCall;if(!preview)settingsSignal=new EventWaitHandle(false,EventResetMode.AutoReset,@"Local\DotWake.OpenSettings");activityNotBefore=startedMs>0?startedMs-1000:UnixMilliseconds()-3000;
         if(initiated&&startedMs>0){
             long now=(DateTime.UtcNow.Ticks-621355968000000000L)/10000;
             long offset=now-startedMs;
@@ -173,7 +194,7 @@ internal sealed class CallPanel : Form {
         using(var stream=System.Reflection.Assembly.GetExecutingAssembly().GetManifestResourceStream("DotWake.Reference")) { if(stream!=null)using(var image=Image.FromStream(stream))reference=new Bitmap(image); }
         using(var stream=System.Reflection.Assembly.GetExecutingAssembly().GetManifestResourceStream("DotWake.MutedReference")) { if(stream!=null)using(var image=Image.FromStream(stream))mutedReference=new Bitmap(image); }
         micNormalGlyph=reference==null?DefaultGlyph(0):Glyph(reference,new Rectangle(79,81,24,24),Neutral,Color.White);
-        phoneGlyph=reference==null?DefaultGlyph(2):Glyph(reference,new Rectangle(235,81,24,24),Red,Color.White);
+        phoneGlyph=DefaultGlyph(2);
         micMutedGlyph=mutedReference==null?DefaultGlyph(1):Glyph(mutedReference,new Rectangle(88,79,24,24),Color.White,Red);
         Text = preview ? "DotWake — предпросмотр" : "DotWake — звонок";
         FormBorderStyle = FormBorderStyle.None;
@@ -229,14 +250,15 @@ internal sealed class CallPanel : Form {
         timer.Interval=1000;
         timer.Tick+=delegate {
             if(preview)return;
+            if(settingsSignal!=null&&settingsSignal.WaitOne(0))pendingSettings=true;if(pendingSettings&&controlsRevealed){pendingSettings=false;ShowInlineSettings();}
             if((confirmed||audioConfirmed) && elapsed!=null && !hangupPending && clock.Text!="Завершение не подтверждено") clock.Text=Format(elapsedOffset+elapsed.Elapsed);RefreshActivityHint();
             RefreshState();
         };
         avatarTimer.Interval=15; avatarTimer.Tick+=delegate { AdvanceDrawer(); ((PillButton)mic).AnimateLoading();((PillButton)end).AnimateLoading();((PillButton)backgroundFallback).AnimateLoading(); if(preview||confirmed){AdvanceAvatar();int next=CurrentAvatarFrame();if(next!=lastAvatarFrame){lastAvatarFrame=next;Invalidate(new Rectangle(0,0,64,64));}} }; Shown+=delegate { avatarTimer.Start();if(!preview){RefreshState();timer.Start();} };
-        FormClosed+=delegate { try{System.IO.File.AppendAllText(System.IO.Path.Combine(AppDomain.CurrentDomain.BaseDirectory,"panel-lifecycle.txt"),DateTime.Now.ToString("s")+" closed"+Environment.NewLine);}catch{} timer.Stop();timer.Dispose();StopWorker();avatarTimer.Stop();avatarTimer.Dispose();if(drawerSnapshot!=null)drawerSnapshot.Dispose();if(avatarAtlas!=null)avatarAtlas.Dispose();if(transitionAtlas!=null)transitionAtlas.Dispose();if(reference!=null)reference.Dispose();if(mutedReference!=null)mutedReference.Dispose();if(micNormalGlyph!=null)micNormalGlyph.Dispose();if(micMutedGlyph!=null)micMutedGlyph.Dispose();if(phoneGlyph!=null)phoneGlyph.Dispose();tips.Dispose(); };
+        FormClosed+=delegate { try{System.IO.File.AppendAllText(System.IO.Path.Combine(AppDomain.CurrentDomain.BaseDirectory,"panel-lifecycle.txt"),DateTime.Now.ToString("s")+" closed"+Environment.NewLine);}catch{} timer.Stop();timer.Dispose();StopWorker();if(settingsSignal!=null)settingsSignal.Dispose();avatarTimer.Stop();avatarTimer.Dispose();if(drawerSnapshot!=null)drawerSnapshot.Dispose();if(avatarAtlas!=null)avatarAtlas.Dispose();if(transitionAtlas!=null)transitionAtlas.Dispose();if(reference!=null)reference.Dispose();if(mutedReference!=null)mutedReference.Dispose();if(micNormalGlyph!=null)micNormalGlyph.Dispose();if(micMutedGlyph!=null)micMutedGlyph.Dispose();if(phoneGlyph!=null)phoneGlyph.Dispose();tips.Dispose(); };
     }
     void RenderChildren(Bitmap bitmap) {
-        using(var g=Graphics.FromImage(bitmap))for(int i=Controls.Count-1;i>=0;i--) { Control control=Controls[i];if((control==openFallback||control==backgroundFallback)&&!fallbackShown)continue;if((control==mic||control==end)&&fallbackShown)continue;if(control is DrawerRow){if(control.Bottom<=ClientSize.Height){var saved=g.Save();g.TranslateTransform(control.Left,control.Top);((DrawerRow)control).PaintRow(g);g.Restore(saved);}continue;}var tooltip=control as TipBubble;if(tooltip!=null && !tooltip.Displayed)continue;
+        using(var g=Graphics.FromImage(bitmap))for(int i=Controls.Count-1;i>=0;i--) { Control control=Controls[i];if((control==openFallback||control==backgroundFallback)&&!fallbackShown)continue;if((control==mic||control==end)&&fallbackShown)continue;if(control is WakeSettings.InlineSettings&&(!settingsOpen||control.Bottom>ClientSize.Height))continue;if(control is DrawerRow){if(control.Bottom<=ClientSize.Height){var saved=g.Save();g.TranslateTransform(control.Left,control.Top);((DrawerRow)control).PaintRow(g);g.Restore(saved);}continue;}var tooltip=control as TipBubble;if(tooltip!=null && !tooltip.Displayed)continue;
             var handle=control.Handle;
             using(var part=new Bitmap(control.Width,control.Height)) {
                 control.DrawToBitmap(part,new Rectangle(0,0,part.Width,part.Height));
@@ -244,7 +266,16 @@ internal sealed class CallPanel : Form {
             }
         }
     }
+    public void TestInline(){
+        Opacity=0;ShowInTaskbar=false;StartPosition=FormStartPosition.Manual;Location=new Point(-30000,-30000);Show();Application.DoEvents();
+        ToggleDrawer(true);WaitAnimation();ShowInlineSettings();WaitAnimation();
+        if(!settingsOpen||settingsPanel==null||!settingsPanel.Visible||Height<settingsPanel.Bottom)throw new InvalidOperationException("Inline settings did not expand.");
+        ReturnToMenu();WaitAnimation();if(settingsOpen||settingsPanel.Visible||!drawerOpen||ClientSize.Height!=drawerHeight)throw new InvalidOperationException("Inline settings did not return to menu.");
+        ToggleDrawer(false);WaitAnimation();if(drawerOpen||ClientSize.Height!=drawerBase)throw new InvalidOperationException("Drawer did not collapse.");
+    }
+    void WaitAnimation(){var deadline=Stopwatch.StartNew();while(deadline.ElapsedMilliseconds<275){Application.DoEvents();Thread.Sleep(10);}}
     public void RenderPreviews() {
+        Opacity=0;ShowInTaskbar=false;StartPosition=FormStartPosition.Manual;Location=new Point(-30000,-30000);Show();Application.DoEvents();
         CreateControl();
         foreach(Control control in Controls)control.CreateControl();
         using(var bitmap=new Bitmap(Width,Height)) {
@@ -258,7 +289,7 @@ internal sealed class CallPanel : Form {
                 bitmap.Save(System.IO.Path.Combine(AppDomain.CurrentDomain.BaseDirectory,"preview-avatar-"+avatarStates[state]+".png"));
             }
         }
-        SetAvatarState(0,false);using(var frame=CaptureDrawerSnapshot()){frame.Save(System.IO.Path.Combine(AppDomain.CurrentDomain.BaseDirectory,"preview-drawer-animation-snapshot.png"));}SetDrawerHeight(drawerHeight,false);using(var d=new Bitmap(Width,Height)){DrawToBitmap(d,new Rectangle(0,0,Width,Height));RenderChildren(d);d.Save(System.IO.Path.Combine(AppDomain.CurrentDomain.BaseDirectory,"preview-drawer.png"));}SetDrawerHeight(drawerBase,false);((PillButton)mic).SetLoading(true);Thread.Sleep(220);using(var bitmap=new Bitmap(Width,Height)){DrawToBitmap(bitmap,new Rectangle(0,0,Width,Height));RenderChildren(bitmap);bitmap.Save(System.IO.Path.Combine(AppDomain.CurrentDomain.BaseDirectory,"preview-loading.png"));}((PillButton)mic).SetLoading(false);
+        SetAvatarState(0,false);using(var frame=CaptureDrawerSnapshot()){frame.Save(System.IO.Path.Combine(AppDomain.CurrentDomain.BaseDirectory,"preview-drawer-animation-snapshot.png"));}SetDrawerHeight(drawerHeight,false);using(var d=new Bitmap(Width,Height)){DrawToBitmap(d,new Rectangle(0,0,Width,Height));RenderChildren(d);d.Save(System.IO.Path.Combine(AppDomain.CurrentDomain.BaseDirectory,"preview-drawer.png"));}SetDrawerHeight(drawerBase,false);ShowInlineSettings(false);using(var settingsShot=new Bitmap(Width,Height)){DrawToBitmap(settingsShot,new Rectangle(0,0,Width,Height));RenderChildren(settingsShot);settingsShot.Save(System.IO.Path.Combine(AppDomain.CurrentDomain.BaseDirectory,"preview-settings-inline.png"));}settingsOpen=false;drawerOpen=false;SetDrawerHeight(drawerBase,false);((PillButton)mic).SetLoading(true);Thread.Sleep(220);using(var bitmap=new Bitmap(Width,Height)){DrawToBitmap(bitmap,new Rectangle(0,0,Width,Height));RenderChildren(bitmap);bitmap.Save(System.IO.Path.Combine(AppDomain.CurrentDomain.BaseDirectory,"preview-loading.png"));}((PillButton)mic).SetLoading(false);
         SetDrawerHeight(64,false);clock.Text="Подключение…";using(var compact=new Bitmap(Width,Height)){DrawToBitmap(compact,new Rectangle(0,0,Width,Height));compact.Save(System.IO.Path.Combine(AppDomain.CurrentDomain.BaseDirectory,"preview-connecting.png"));}SetDrawerHeight(drawerBase,false);SetFallback(true);using(var bitmap=new Bitmap(Width,Height)){DrawToBitmap(bitmap,new Rectangle(0,0,Width,Height));RenderChildren(bitmap);bitmap.Save(System.IO.Path.Combine(AppDomain.CurrentDomain.BaseDirectory,"preview-fallback.png"));}((PillButton)backgroundFallback).SetLoading(true);Thread.Sleep(220);using(var load=new Bitmap(Width,Height)){DrawToBitmap(load,new Rectangle(0,0,Width,Height));RenderChildren(load);load.Save(System.IO.Path.Combine(AppDomain.CurrentDomain.BaseDirectory,"preview-fallback-loading.png"));}((PillButton)backgroundFallback).SetLoading(false);SetFallback(false);
         if(avatarAtlas==null)return;
         // Confirm that every request uses native neutral exit/entry, including all 42 activity pairs.
@@ -386,7 +417,7 @@ internal sealed class CallPanel : Form {
         var reset=new DrawerRow("Вернуть панель в угол","corner","");
         var close=new DrawerRow("Закрыть панель","close","");
         close.AccessibleDescription="Звонок продолжится";
-        var settingsRow=new DrawerRow("Настройки","settings",""); settingsRow.Click+=delegate{ToggleDrawer(false);EditWakeSettings();}; drawerRows=new[]{open,pin,reset,settingsRow,close};
+        var settingsRow=new DrawerRow("Настройки","settings",""); settingsRow.Click+=delegate{EditWakeSettings();}; drawerRows=new[]{open,pin,reset,settingsRow,close};
         for(int i=0;i<drawerRows.Length;i++){var row=drawerRows[i];row.Bounds=new Rectangle(13,drawerBase+8+i*36,ClientSize.Width-26,34);row.Visible=false;Controls.Add(row);row.BringToFront();row.MouseUp+=DrawerMouseUp;}
         open.Click+=delegate{ToggleDrawer(false);try{Process.Start(new ProcessStartInfo{FileName="explorer.exe",Arguments=@"shell:AppsFolder\OpenAI.Codex_2p2nqsd0c76g0!App",UseShellExecute=true});}catch{}};
         pin.Click+=delegate{TopMost=!TopMost;pin.Trailing=TopMost?"✓":"○";pin.Invalidate();};
@@ -398,26 +429,60 @@ internal sealed class CallPanel : Form {
     void ToggleDrawer(){ToggleDrawer(!drawerOpen);}
     void ToggleDrawer(bool open){
         if(drawerRows==null||!controlsRevealed||drawerOpen==open)return;
-        var area=Screen.FromControl(this).WorkingArea;drawerOpen=open;
-        drawerFrom=ClientSize.Height;drawerTo=open?drawerHeight:drawerBase;
-        if(open){drawerAnchorBottom=Top+drawerTo>area.Bottom-8;drawerFixedEdge=drawerAnchorBottom?Bottom:Top;}
-        else drawerFixedEdge=drawerAnchorBottom?Bottom:Top;
-        if(drawerSnapshot==null){drawerSnapshot=CaptureDrawerSnapshot();tips.Dismiss();title.Hide();clock.Hide();mic.Hide();end.Hide();openFallback.Hide();backgroundFallback.Hide();foreach(var row in drawerRows)row.Hide();}
+        bool closingSettings=settingsOpen&&!open;
+        settingsOpen=false;drawerOpen=open;
+        AnimateDrawerTo(open?drawerHeight:drawerBase,closingSettings);
+    }
+    void ShowInlineSettings(bool animate=true){
+        if(!controlsRevealed){pendingSettings=true;return;}
+        if(settingsOpen)return;
+        if(settingsPanel!=null){Controls.Remove(settingsPanel);settingsPanel.Dispose();}
+        settingsPanel=new WakeSettings.InlineSettings(WakeSettings.Read());
+        settingsPanel.Bounds=new Rectangle(13,drawerBase+8,ClientSize.Width-26,286);Controls.Add(settingsPanel);settingsPanel.BringToFront();settingsPanel.Hide();
+        settingsPanel.Back+=delegate{ReturnToMenu();};
+        settingsPanel.Saved+=delegate{settings=WakeSettings.Read();title.Text=DisplayName;ReturnToMenu();};
+        settingsOpen=true;drawerOpen=true;
+        if(animate)AnimateDrawerTo(settingsPanel.Bottom+8,true);
+        else SetDrawerHeight(settingsPanel.Bottom+8,false);
+    }
+    void ReturnToMenu(){
+        if(!settingsOpen)return;
+        settingsOpen=false;drawerOpen=true;AnimateDrawerTo(drawerHeight,false);
+    }
+    void AnimateDrawerTo(int height,bool captureSettings){
+        var area=Screen.FromControl(this).WorkingArea;
+        drawerFrom=ClientSize.Height;drawerTo=height;
+        if(drawerFrom==drawerBase||!drawerOpen){drawerAnchorBottom=drawerAnchorBottom||Top+height>area.Bottom-8;}
+        if(Top+height>area.Bottom-8)drawerAnchorBottom=true;
+        drawerFixedEdge=drawerAnchorBottom?Bottom:Top;
+        if(drawerSnapshot!=null){drawerSnapshot.Dispose();drawerSnapshot=null;drawerClock.Reset();title.Show();clock.Show();SetFallback(fallbackShown);}
+        drawerSnapshot=CaptureDrawerSnapshot(captureSettings||settingsOpen);
+        tips.Dismiss();title.Hide();clock.Hide();mic.Hide();end.Hide();openFallback.Hide();backgroundFallback.Hide();
+        foreach(var row in drawerRows)row.Hide();
+        if(settingsPanel!=null)settingsPanel.Hide();
         drawerClock.Restart();
     }
-    void AdvanceDrawer(){if(!drawerClock.IsRunning)return;double t=Math.Min(1,drawerClock.Elapsed.TotalMilliseconds/210.0);double ease=1-Math.Pow(1-t,3);SetDrawerHeight((int)Math.Round(drawerFrom+(drawerTo-drawerFrom)*ease),true);if(t>=1){drawerClock.Reset();if(drawerSnapshot!=null){var old=drawerSnapshot;drawerSnapshot=null;old.Dispose();title.Show();clock.Show();SetFallback(fallbackShown);SetDrawerHeight(drawerTo,true);}}}
+    void AdvanceDrawer(){
+        if(!drawerClock.IsRunning)return;double t=Math.Min(1,drawerClock.Elapsed.TotalMilliseconds/210.0);double ease=1-Math.Pow(1-t,3);
+        SetDrawerHeight((int)Math.Round(drawerFrom+(drawerTo-drawerFrom)*ease),true);
+        if(t>=1){drawerClock.Reset();if(drawerSnapshot!=null){var old=drawerSnapshot;drawerSnapshot=null;old.Dispose();title.Show();clock.Show();SetFallback(fallbackShown);SetDrawerHeight(drawerTo,true);}}
+    }
     void SetDrawerHeight(int height,bool anchor){
         if(ClientSize.Height!=height){if(anchor&&drawerAnchorBottom)SetBounds(Left,drawerFixedEdge-height,Width,height);else ClientSize=new Size(ClientSize.Width,height);}
-        if(drawerRows!=null)foreach(var row in drawerRows){bool visible=drawerSnapshot==null&&row.Bottom<=height-3;if(row.Visible!=visible)row.Visible=visible;}
+        if(drawerRows!=null)foreach(var row in drawerRows){bool visible=drawerSnapshot==null&&!settingsOpen&&row.Bottom<=height-3;if(row.Visible!=visible)row.Visible=visible;}
+        if(settingsPanel!=null){bool visible=drawerSnapshot==null&&settingsOpen&&settingsPanel.Bottom<=height-3;if(settingsPanel.Visible!=visible)settingsPanel.Visible=visible;}
         Invalidate();
     }
-    Bitmap CaptureDrawerSnapshot(){
-        var bitmap=new Bitmap(ClientSize.Width,drawerHeight,System.Drawing.Imaging.PixelFormat.Format32bppPArgb);
+    Bitmap CaptureDrawerSnapshot(bool? useSettings=null){
+        bool editor=useSettings??settingsOpen;
+        int height=Math.Max(drawerHeight,Math.Max(ClientSize.Height,drawerTo));if(editor&&settingsPanel!=null)height=Math.Max(height,settingsPanel.Bottom+8);
+        var bitmap=new Bitmap(ClientSize.Width,height,System.Drawing.Imaging.PixelFormat.Format32bppPArgb);
         using(var g=Graphics.FromImage(bitmap)){
             g.Clear(Surface);g.SmoothingMode=SmoothingMode.AntiAlias;DrawAvatar(g);
             foreach(Control c in (fallbackShown?new Control[]{title,clock,openFallback,backgroundFallback}:new Control[]{title,clock,mic,end})){using(var part=new Bitmap(c.Width,c.Height)){c.DrawToBitmap(part,new Rectangle(0,0,c.Width,c.Height));g.DrawImageUnscaled(part,c.Left,c.Top);}}
             using(var separator=new Pen(Color.FromArgb(69,64,64)))g.DrawLine(separator,14,drawerBase,Width-15,drawerBase);
-            foreach(var row in drawerRows){var saved=g.Save();g.TranslateTransform(row.Left,row.Top);row.PaintRow(g);g.Restore(saved);}
+            if(editor&&settingsPanel!=null){settingsPanel.Show();settingsPanel.CreateControl();foreach(Control child in settingsPanel.Controls)child.CreateControl();using(var part=new Bitmap(settingsPanel.Width,settingsPanel.Height)){settingsPanel.DrawToBitmap(part,new Rectangle(0,0,part.Width,part.Height));g.DrawImageUnscaled(part,settingsPanel.Left,settingsPanel.Top);}}
+            else foreach(var row in drawerRows){var saved=g.Save();g.TranslateTransform(row.Left,row.Top);row.PaintRow(g);g.Restore(saved);}
         }
         return bitmap;
     }

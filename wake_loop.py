@@ -15,7 +15,7 @@ from datetime import datetime
 from dotwake import ROOT, PHRASE, model_path, valid_phrase, matches, get_phrase
 
 LOG = ROOT / "wake-loop.log"
-PANEL = ROOT / "CallPanelV38.exe"
+PANEL = ROOT / "CallPanelV39.exe"
 START = ("Начать звонок", "Start call")
 END = ("Завершить звонок", "End call")
 ACTIVE = ("Звонок в процессе", "Call in progress")
