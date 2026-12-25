@@ -1,7 +1,7 @@
 param([string]$Python="py.exe")
 $ErrorActionPreference="Stop";Set-Location -LiteralPath (Join-Path $PSScriptRoot "..")
 New-Item -ItemType Directory -Force -Path dist,dist\offline-wheelhouse | Out-Null
-$argsPrefix=if($Python -eq "py.exe"){@("-3.12")}else{@()}
+[string[]]$argsPrefix=if($Python -eq "py.exe"){@("-3.12")}else{@()}
 & $Python @argsPrefix -c "import sys,struct; assert sys.version_info[:2]==(3,12) and struct.calcsize('P')==8"
 if($LASTEXITCODE){throw "Python 3.12 x64 is required."}
 & $Python @argsPrefix -m pip wheel --wheel-dir dist\offline-wheelhouse --disable-pip-version-check -r src\runtime\requirements.txt

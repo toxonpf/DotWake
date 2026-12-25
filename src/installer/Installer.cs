@@ -15,7 +15,7 @@ using System.Runtime.InteropServices;
 static class Installer {
  [STAThread] static int Main(string[] args){
   Application.EnableVisualStyles();Application.SetCompatibleTextRenderingDefault(false);
-  if(args.Length==1&&args[0]=="--verify"){using(var s=Assembly.GetExecutingAssembly().GetManifestResourceStream("DotWake.Payload"))using(var z=new ZipArchive(s,ZipArchiveMode.Read))return z.GetEntry("Install.ps1")!=null&&z.GetEntry("CallPanelV39.exe")!=null&&z.GetEntry("offline-model.zip")!=null&&z.GetEntry("offline-model-en.zip")!=null&&z.GetEntry("offline-model-license.txt")!=null&&z.GetEntry("wheelhouse/vosk-0.3.45-py3-none-win_amd64.whl")!=null&&z.GetEntry("settings.txt")==null&&z.GetEntry("call-button.json")==null?0:1;}
+  if(args.Length==1&&args[0]=="--verify"){using(var s=Assembly.GetExecutingAssembly().GetManifestResourceStream("DotWake.Payload"))using(var z=new ZipArchive(s,ZipArchiveMode.Read))return z.GetEntry("Install.ps1")!=null&&z.GetEntry("CallPanelV39.exe")!=null&&z.GetEntry("offline-model.zip")!=null&&z.GetEntry("offline-model-en.zip")!=null&&z.GetEntry("offline-model-license.txt")!=null&&z.GetEntry("offline-python-runtime.zip")!=null&&z.GetEntry("settings.txt")==null&&z.GetEntry("call-button.json")==null?0:1;}
   using(var f=new Wizard(args.Length==1&&(args[0]=="--preview"||args[0]=="--render-motion-test"||args[0]=="--render-local-docs"||args[0]=="--render-local-docs-ru"))){
    if(args.Length==1&&(args[0]=="--render-preview"||args[0]=="--render-preview-ru")){if(args[0]=="--render-preview-ru")f.SetLocale(false);f.RenderPreviews();return 0;}if(args.Length==1&&args[0]=="--test-folders"){f.TestFolders();return 0;}if(args.Length==1&&args[0]=="--test-public-motion"){f.TestPublicMotion();return 0;}if(args.Length==1&&args[0]=="--render-motion-test"){f.RenderMotionTest();return 0;}if(args.Length==1&&(args[0]=="--render-local-docs"||args[0]=="--render-local-docs-ru")){if(args[0]=="--render-local-docs-ru")f.SetLocale(false);f.RenderLocalDocs();return 0;}
    Application.Run(f);
@@ -34,7 +34,7 @@ sealed class Wizard : Form {
  string name="Dot",phrase="hey dot";bool startup;
  Label statusLine,stepLine;ProgressStrip progress;TextBox details;
  readonly StringBuilder log=new StringBuilder();
- readonly string[] ruStages={"Подготавливаем файлы","Копируем приложение","Создаём окружение Python","Устанавливаем библиотеки","Распаковываем модель речи","Проверяем распознавание","Создаём ярлыки","Готово"}; readonly string[] enStages={"Preparing files","Copying DotWake","Creating Python environment","Installing dependencies","Unpacking speech model","Testing recognition","Creating shortcuts","Done"}; string[] stages {get{return english?enStages:ruStages;}}
+ readonly string[] ruStages={"Подготавливаем файлы","Копируем приложение","Распаковываем встроенный Python","Проверяем библиотеки","Распаковываем модель речи","Проверяем распознавание","Создаём ярлыки","Готово"}; readonly string[] enStages={"Preparing files","Copying DotWake","Unpacking bundled Python","Checking dependencies","Unpacking speech model","Testing recognition","Creating shortcuts","Done"}; string[] stages {get{return english?enStages:ruStages;}}
  readonly bool demo; public Wizard(bool preview=false){demo=preview;if(!demo){try{var saved=File.ReadAllLines(Path.Combine(destination,"settings.txt"),Encoding.UTF8);if(saved.Length==3){name=saved[1];phrase=saved[2];}}catch{}}
   Text="DotWake Setup";StartPosition=FormStartPosition.CenterScreen;FormBorderStyle=FormBorderStyle.None;ClientSize=new Size(840,500);MinimumSize=Size;MaximizeBox=false;BackColor=Bg;ForeColor=Ink;Font=new Font("Segoe UI",10);AutoScaleMode=AutoScaleMode.Dpi;DoubleBuffered=true;
   var sidebar=new BrandPanel();brand=sidebar;sidebar.Bounds=new Rectangle(0,0,272,500);sidebar.Page=()=>page==4?1:page;sidebar.LocalArt=File.Exists(Path.Combine(AppDomain.CurrentDomain.BaseDirectory,"local-avatar.png"));Controls.Add(sidebar);sidebar.MouseDown+=DragWindow;
@@ -67,7 +67,7 @@ sealed class Wizard : Form {
    LabelAt(T("Распознавание на компьютере","Speech recognition on your device"),14,176,460,30,13,true);
    LabelAt(T("DotWake слушает только для вызова. Записи аудио не сохраняются.","DotWake listens for the wake phrase. It does not save audio recordings."),14,209,480,48,11,false,Muted);
    LabelAt(T("Что понадобится","Requirements"),14,274,465,30,13,true);
-   LabelAt(T("Windows x64  ·  ChatGPT с Dot  ·  Python 3.12 x64\r\nМодель и библиотеки внутри установщика.","Windows x64 · ChatGPT with Dot · Python 3.12 x64\r\nIncludes the speech model and dependencies."),14,308,480,58,11,false,Muted);
+   LabelAt(T("Windows x64  ·  ChatGPT с Dot\r\nPython, модели и библиотеки уже внутри.","Windows x64 · ChatGPT with Dot\r\nPython, speech models and libraries included."),14,308,480,58,11,false,Muted);
    next.Text=T("Начать","Get started");
   }else if(p==1){
    Header(T("Установка · 2 из 4","Setup · 2 of 4"),T("Настрой DotWake","Set up DotWake"),T("Имя, фраза и папка установки. Эти настройки можно будет изменить позже.","Choose the installation folder, display name and wake phrase."));
@@ -79,7 +79,7 @@ sealed class Wizard : Form {
    startBox=new CheckBox{Text=T("Запускать с Windows после калибровки","Start with Windows after calibration"),Bounds=new Rectangle(14,306,485,36),ForeColor=Ink,BackColor=Bg,Checked=startup,Font=new Font("Segoe UI",11)};content.Controls.Add(startBox);
    LabelAt(T("Фразу можно задать на русском или английском и изменить в настройках.","Use an English or Russian wake phrase. Change it later in settings."),14,354,480,43,10,false,Muted);next.Text=T("Установить","Install");
   }else if(p==4){BuildFolderPicker();}else if(p==2){
-   Header(T("Установка · 3 из 4","Setup · 3 of 4"),T("Устанавливаем DotWake","Installing DotWake"),T("Установка библиотек и модели выполняется в этом окне.","Setup installs the bundled dependencies and speech model."));
+   Header(T("Установка · 3 из 4","Setup · 3 of 4"),T("Устанавливаем DotWake","Installing DotWake"),T("Python, библиотеки и модели устанавливаются автоматически.","Setup installs the bundled Python, dependencies and speech models."));
    statusLine=LabelAt(stages[Math.Min(stage,7)],14,166,484,34,15,true);
    progress=new ProgressStrip{Bounds=new Rectangle(14,210,484,10),Stage=stage};content.Controls.Add(progress);
    stepLine=LabelAt(T("Этап ","Step ")+Math.Min(stage+1,7)+T(" из 7"," of 7"),14,236,484,27,10,false,Muted);

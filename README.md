@@ -34,7 +34,7 @@ Say a phrase such as **“Hey, Dot”** to start a call in the official ChatGPT 
   <img src="docs/installer.png" alt="DotWake installer with English and Russian language selection" width="720">
 </div>
 
-The requirements are Windows x64, **Python 3.12 x64**, the official ChatGPT app with a Dot call available, and access to your Dot chat. The offline installer includes both speech models and Python dependencies.
+Windows x64 and the official ChatGPT app with access to Dot calls are required. The offline installer bundles a private Python 3.12 x64 runtime, both speech models and all Python dependencies. No system Python, internet download or administrator access is needed for DotWake setup.
 
 1. Download `DotWake-Setup.exe` from [Releases](https://github.com/toxonpf/DotWake/releases) when available, or [build it locally](#build-from-source).
 2. Choose English or Russian, the installation folder, your display name and an English or Russian wake phrase. Optionally enable startup after calibration.
@@ -89,7 +89,7 @@ cd DotWake
 powershell -NoProfile -File .\scripts\BuildInstaller.ps1
 ```
 
-Output: `dist/DotWake-Setup.exe`. On the first build, the script prepares the public English and Russian Vosk models and Python wheels from their official sources; later builds reuse the offline payload.
+Output: `dist/DotWake-Setup.exe`. On the first build, the script prepares the public English and Russian Vosk models, Python wheels and the official embeddable runtime; later builds reuse cached downloads.
 
 | Path | Purpose |
 | :--- | :--- |

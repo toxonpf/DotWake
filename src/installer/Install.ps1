@@ -1,4 +1,4 @@
-﻿param([string]$Destination=(Join-Path $env:LOCALAPPDATA "DotWake"),[switch]$Autostart,[switch]$CopyOnly,[switch]$Wizard,[switch]$NoShortcuts,[string]$LocalAppearance)
+param([string]$Destination=(Join-Path $env:LOCALAPPDATA "DotWake"),[switch]$Autostart,[switch]$CopyOnly,[switch]$Wizard,[switch]$NoShortcuts,[string]$LocalAppearance)
 $ErrorActionPreference="Stop"
 $ProgressPreference="SilentlyContinue"
 [Console]::OutputEncoding=[Text.Encoding]::UTF8
@@ -8,12 +8,23 @@ if((Test-Path -LiteralPath $Destination) -and @(Get-ChildItem -LiteralPath $Dest
     if(!$known){throw "Choose an empty directory or an existing DotWake installation."}
 }
 if(!$CopyOnly){
-$py=Get-Command py.exe -ErrorAction SilentlyContinue
-$prefix=@("-3.12")
-if(!$py){$py=Get-Command python.exe -ErrorAction SilentlyContinue;$prefix=@()}
-if(!$py){throw "Install Python 3.12 x64 from python.org first."}
-& $py.Source @prefix -c "import sys,struct; assert sys.version_info[:2]==(3,12) and struct.calcsize('P')==8"
-if($LASTEXITCODE){throw "Python 3.12 required."}
+    $bundle=Join-Path $PSScriptRoot "offline-python-runtime.zip"
+    if(!(Test-Path -LiteralPath $bundle)){throw "The installer is missing its private Python runtime. Download a complete DotWake installer."}
+    # Avoid replacing executable files while a call panel from this installation
+    # is active. Never end the ChatGPT call as part of setup.
+    $panelPath=Join-Path $Destination "CallPanelV39.exe"
+    $activePanel=@(Get-Process -Name CallPanelV39 -ErrorAction SilentlyContinue | Where-Object {$_.Path -eq $panelPath})
+    if($activePanel.Count){throw "Close the DotWake panel (not the ChatGPT call) and retry the update."}
+    $oldPython=Join-Path $Destination ".venv\Scripts\python.exe"
+    $oldScript=Join-Path $Destination "wake_loop.py"
+    if((Test-Path -LiteralPath $oldPython) -and (Test-Path -LiteralPath $oldScript)){
+        $rootPrefix=Join-Path $Destination ".venv\"
+        $oldProcesses=@(Get-Process -Name python,pythonw -ErrorAction SilentlyContinue | Where-Object {$_.Path -and $_.Path.StartsWith($rootPrefix,[StringComparison]::OrdinalIgnoreCase)})
+        if($oldProcesses.Count){
+            & $oldPython $oldScript --stop
+            foreach($proc in $oldProcesses){if(!$proc.WaitForExit(12000)){throw "DotWake is still stopping. Retry the update in a moment."}}
+        }
+    }
 }
 Write-Output "STAGE|1"
 New-Item -ItemType Directory -Path $Destination -Force | Out-Null
@@ -25,15 +36,39 @@ Copy-Item -LiteralPath (Join-Path $PSScriptRoot "runtime-state\SetActivity.ps1")
 if($CopyOnly){Write-Host "Copy test completed";return}
 Set-Location -LiteralPath $Destination
 Write-Output "STAGE|2"
-if(!(Test-Path -LiteralPath ".\.venv\Scripts\python.exe")){& $py.Source @prefix -m venv .venv
-if($LASTEXITCODE){throw "Virtual environment failed."}}
-if($LASTEXITCODE){throw "Virtual environment failed."}
+$runtime=Join-Path $Destination ".venv"
+$marker=Join-Path $runtime "dotwake-runtime.sha256"
+$python=Join-Path $runtime "Scripts\python.exe"
+$hash=(Get-FileHash -LiteralPath $bundle).Hash
+$candidateOK=(Test-Path -LiteralPath $marker) -and ([IO.File]::ReadAllText($marker).Trim() -eq $hash) -and (Test-Path -LiteralPath $python) -and (Test-Path -LiteralPath (Join-Path $runtime "Scripts\pythonw.exe"))
+function Test-PrivateRuntime([string]$exe){
+    & $exe -B -c "import sys,struct,vosk,sounddevice,pywinauto,pythoncom,win32api,comtypes; assert sys.flags.isolated and sys.version_info[:2]==(3,12) and struct.calcsize('P')==8"
+    return ($LASTEXITCODE -eq 0)
+}
+$backup=$null
+if($candidateOK){$candidateOK=Test-PrivateRuntime $python}
+if(!$candidateOK){
+    $next=Join-Path $Destination (".venv-stage-"+[Guid]::NewGuid().ToString("N"))
+    New-Item -ItemType Directory -Force -Path $next | Out-Null
+    Add-Type -AssemblyName System.IO.Compression,System.IO.Compression.FileSystem
+    [IO.Compression.ZipFile]::ExtractToDirectory($bundle,$next)
+    if(!(Test-Path -LiteralPath "$next\Scripts\python.exe") -or !(Test-Path -LiteralPath "$next\Scripts\pythonw.exe")){throw "Invalid bundled Python runtime."}
+    if(Test-Path -LiteralPath $runtime){
+        $backup=Join-Path $Destination (".venv-backup-"+[Guid]::NewGuid().ToString("N"))
+        Move-Item -LiteralPath $runtime -Destination $backup
+    }
+    try{
+        Move-Item -LiteralPath $next -Destination $runtime
+        if(!(Test-PrivateRuntime $python)){throw "Bundled Python dependencies failed their self-test."}
+        [IO.File]::WriteAllText($marker,$hash)
+    }catch{
+        if(Test-Path -LiteralPath $runtime){Move-Item -LiteralPath $runtime -Destination (Join-Path $Destination (".venv-failed-"+[Guid]::NewGuid().ToString("N")))}
+        if($backup -and (Test-Path -LiteralPath $backup)){Move-Item -LiteralPath $backup -Destination $runtime}
+        throw
+    }
+}
 Write-Output "STAGE|3"
-$wheelhouse=Join-Path $PSScriptRoot "wheelhouse"
-if(!(Test-Path -LiteralPath $wheelhouse)){$wheelhouse=Join-Path $PSScriptRoot "dist\offline-wheelhouse"}
-if(!(Test-Path -LiteralPath $wheelhouse)){throw "Offline dependency bundle is missing. Rebuild the installer with PrepareOffline.ps1."}
-& ".\.venv\Scripts\python.exe" -m pip install --no-index --find-links $wheelhouse --disable-pip-version-check -r requirements.txt
-if($LASTEXITCODE){throw "Dependency installation failed."}
+Write-Output "Private Python runtime and libraries verified."
 Write-Output "STAGE|4"
 foreach($entry in @(@{name="vosk-model-small-ru-0.22";archive="offline-model.zip"},@{name="vosk-model-small-en-us-0.15";archive="offline-model-en.zip"})){
     $model=Join-Path $Destination $entry.name
