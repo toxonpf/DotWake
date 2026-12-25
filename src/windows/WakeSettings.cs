@@ -110,9 +110,9 @@ internal sealed class WakeSettings {
         internal static readonly Color Surface=Color.FromArgb(47,44,44);
         static readonly Color Fill=Color.FromArgb(58,55,55),Border=Color.FromArgb(77,73,73),Ink=Color.FromArgb(250,249,248),Sub=Color.FromArgb(203,198,196),Selected=Color.FromArgb(76,72,71),Divider=Color.FromArgb(68,64,64),Error=Color.FromArgb(255,161,153);
         readonly WakeSettings value;bool english;
-        readonly Panel[] pages=new Panel[3];readonly int[] heights={237,287,296};
+        readonly Panel[] pages=new Panel[3];readonly int[] heights={237,287,400};
         readonly Panel voiceDetails;
-        readonly EditorButton[] tabs=new EditorButton[3];
+        readonly EditorButton[] tabs=new EditorButton[3],startupButtons=new EditorButton[3]; StartupOptions.Mode startupMode,initialStartup; readonly Label startupLabel,startupHint;
         readonly Label heading,nameLabel,autoLabel,nameHint,phraseLabel,modelHint,voiceLabel,voiceDescription,muteLabel,unmuteLabel,voiceHint,volumeLabel,trayLabel,trayHint,updateHeading,updateStatus,debugHeading,debugHint,error;
         readonly TextBox name,phrase,mutePhrase,unmutePhrase;
         readonly Switch automatic,tray,voiceMic;
@@ -152,13 +152,17 @@ internal sealed class WakeSettings {
             var app=pages[2];
             trayLabel=Lbl(app,"",2,0,250,24,10,true,Ink);tray=Toggle(app,263,0,settings.TrayVisible);
             trayHint=Lbl(app,"",2,30,302,34,9,false,Sub);Rule(app,70);
-            updateHeading=Lbl(app,"",2,82,302,23,11,true,Ink);
-            updateStatus=Lbl(app,"",2,109,302,25,9,false,Sub);
-            update=Btn(app,"",2,138,302,36,false);updates=new UpdateClient.ButtonFlow(update,updateStatus,()=>english);
-            Rule(app,184);
-            debugHeading=Lbl(app,"",2,196,302,24,11,true,Ink);
-            debugHint=Lbl(app,"",2,224,302,31,9,false,Sub);
-            debug=Btn(app,"",2,259,302,36,false);debug.Click+=delegate{try{SpeechDebugWindow.Open();}catch(Exception ex){ShowError(ex.Message);}};
+            initialStartup=startupMode=StartupOptions.Read();
+            startupLabel=Lbl(app,"",2,81,302,23,10,true,Ink);
+            for(int i=0;i<3;i++){int selected=i;startupButtons[i]=Btn(app,"",2+i*102,108,98,32,false);startupButtons[i].IsTab=true;startupButtons[i].Click+=delegate{startupMode=(StartupOptions.Mode)selected;UpdateStartup();};}
+            startupHint=Lbl(app,"",2,147,302,29,9,false,Sub);Rule(app,180);
+            updateHeading=Lbl(app,"",2,192,302,23,11,true,Ink);
+            updateStatus=Lbl(app,"",2,219,302,25,9,false,Sub);
+            update=Btn(app,"",2,248,302,36,false);updates=new UpdateClient.ButtonFlow(update,updateStatus,()=>english);
+            Rule(app,294);
+            debugHeading=Lbl(app,"",2,306,302,24,11,true,Ink);
+            debugHint=Lbl(app,"",2,334,302,31,9,false,Sub);
+            debug=Btn(app,"",2,369,302,30,false);debug.Click+=delegate{try{SpeechDebugWindow.Open();}catch(Exception ex){ShowError(ex.Message);}};
 
             error=Lbl(this,"",2,340,302,30,9,false,Error);error.Visible=false;
             cancel=Btn(this,"",2,370,142,38,false);save=Btn(this,"",155,370,149,38,true);
@@ -203,12 +207,14 @@ internal sealed class WakeSettings {
             voiceHint.Text=T("Две разные фразы на языке вызова.","Two distinct phrases in the wake phrase language.");
             trayLabel.Text=T("Значок в трее","System tray icon");tray.AccessibleName=trayLabel.Text;
             trayHint.Text=T("Показывает состояние DotWake в панели задач.","Shows DotWake status in the notification area.");
+            startupLabel.Text=T("Автозапуск","Startup");startupButtons[0].Text=T("Вручную","Manual");startupButtons[1].Text="Windows";startupButtons[2].Text="ChatGPT";UpdateStartup();
             updateHeading.Text=T("Обновления","Updates");debugHeading.Text=T("Диагностика речи","Speech diagnostics");
             debugHint.Text=T("Распознаваемый текст и уровень микрофона.","See recognized speech and microphone level.");
             debug.Text=T("Открыть диагностику","Open diagnostics");
             back.AccessibleName=T("Назад","Back");cancel.Text=T("Отмена","Cancel");save.Text=T("Сохранить","Save");
             ModelHint();VolumeText();updates.Refresh();
         }
+        void UpdateStartup(){for(int i=0;i<3;i++){startupButtons[i].Active=i==(int)startupMode;startupButtons[i].AccessibleName=startupButtons[i].Text;startupButtons[i].Invalidate();}startupHint.Text=startupMode==StartupOptions.Mode.Windows?T("Запускается при входе в Windows.","Starts when you sign in to Windows."):startupMode==StartupOptions.Mode.ChatGPT?T("Запускается при открытии ChatGPT.","Starts when ChatGPT opens."):T("Запускается только по твоей команде.","Starts only when you launch it.");}
         void ModelHint(){string lang=PhraseLanguage(phrase.Text);modelHint.ForeColor=Sub;
             modelHint.Text=lang=="ja"?T("Распознавание: японский","Recognition: Japanese"):lang=="en"?T("Распознавание: английский","Recognition: English"):lang=="ru"?T("Распознавание: русский","Recognition: Russian"):T("Выберите русскую, английскую или японскую фразу.","Use an English, Russian or Japanese phrase.");
         }
@@ -216,7 +222,7 @@ internal sealed class WakeSettings {
         void SaveNow(){
             if(!ValidName(name.Text)||!ValidPhrase(phrase.Text)){SelectPage(0);ShowError(T("Проверь имя и фразу вызова.","Check your name and wake phrase."));return;}
             if(voiceMic.Checked&&!VoicePhrases.Valid(phrase.Text,mutePhrase.Text,unmutePhrase.Text)){SelectPage(1);ShowError(T("Укажи две разные фразы на языке вызова.","Use two distinct phrases in the wake phrase language."));return;}
-            try{value.Name=name.Text;value.Phrase=Normalize(phrase.Text);value.Automatic=automatic.Checked;value.TrayVisible=tray.Checked;value.VoiceMic=voiceMic.Checked;value.VoiceVolume=volume.Value;value.MutePhrase=mutePhrase.Text;value.UnmutePhrase=unmutePhrase.Text;value.Save();if(Saved!=null)Saved();}
+            try{value.Name=name.Text;value.Phrase=Normalize(phrase.Text);value.Automatic=automatic.Checked;value.TrayVisible=tray.Checked;value.VoiceMic=voiceMic.Checked;value.VoiceVolume=volume.Value;value.MutePhrase=mutePhrase.Text;value.UnmutePhrase=unmutePhrase.Text;value.Save();if(startupMode!=initialStartup){StartupOptions.Save(startupMode);initialStartup=startupMode;}if(Saved!=null)Saved();}
             catch(Exception ex){ShowError(ex.Message);}
         }
         internal void SelectPageForTest(int i){SelectPage(i);}
@@ -227,7 +233,7 @@ internal sealed class WakeSettings {
             bool previous=voiceMic.Checked;voiceMic.Checked=false;int small=Height;
             if(mutePhrase.Parent.Visible||unmutePhrase.Parent.Visible||volume.Visible)throw new Exception("Voice options visible while off");
             voiceMic.Checked=true;if(!mutePhrase.Parent.Visible||!unmutePhrase.Parent.Visible||!volume.Visible||Height<=small)throw new Exception("Voice options failed to expand");
-            SelectPage(2);if(!tray.Visible||!update.Visible||!debug.Visible||name.Parent.Visible||volume.Visible)throw new Exception("App group not isolated");
+            SelectPage(2);if(!tray.Visible||!startupButtons[0].Visible||!startupButtons[1].Visible||!startupButtons[2].Visible||!update.Visible||!debug.Visible||name.Parent.Visible||volume.Visible)throw new Exception("App group not isolated");
             SelectPage(0);if(name.Text!="Test draft")throw new Exception("Draft lost on tab switch");name.Text=before;voiceMic.Checked=previous;Arrange();
         }
         internal static GraphicsPath R(RectangleF r,float radius){var p=new GraphicsPath();float d=radius*2;p.AddArc(r.X,r.Y,d,d,180,90);p.AddArc(r.Right-d,r.Y,d,d,270,90);p.AddArc(r.Right-d,r.Bottom-d,d,d,0,90);p.AddArc(r.X,r.Bottom-d,d,d,90,90);p.CloseFigure();return p;}

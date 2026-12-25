@@ -15,7 +15,7 @@ static class DotWakeTray {
   if(!preview){int pid;if(args.Length!=2||args[0]!="--owner"||!Int32.TryParse(args[1],out pid))return 1;try{owner=Process.GetProcessById(pid);if(!OwnPython(owner))return 2;}catch{return 2;}}
   using(var context=new TrayContext(owner,preview)){Application.Run(context);}return 0;
  }
- static bool OwnPython(Process p){try{string path=Path.GetFullPath(p.MainModule.FileName);return (p.ProcessName=="python"||p.ProcessName=="pythonw")&&path.StartsWith(Path.Combine(Root,".venv")+Path.DirectorySeparatorChar,StringComparison.OrdinalIgnoreCase);}catch{return false;}}
+ static bool OwnPython(Process p){try{string path=Path.GetFullPath(p.MainModule.FileName);return (p.ProcessName=="DotWakeListener"&&String.Equals(path,Path.Combine(Root,"DotWakeListener.exe"),StringComparison.OrdinalIgnoreCase))||((p.ProcessName=="python"||p.ProcessName=="pythonw")&&path.StartsWith(Path.Combine(Root,".venv")+Path.DirectorySeparatorChar,StringComparison.OrdinalIgnoreCase));}catch{return false;}}
  static bool OwnHelper(Process p){try{string path=Path.GetFullPath(p.MainModule.FileName);return String.Equals(Path.GetDirectoryName(path),Root,StringComparison.OrdinalIgnoreCase);}catch{return false;}}
  sealed class TrayContext:ApplicationContext{
   readonly Process owner;readonly bool preview;readonly NotifyIcon icon;readonly ContextMenuStrip menu=new ContextMenuStrip();
@@ -50,7 +50,7 @@ static class DotWakeTray {
   }
   void RequestExit(){
    if(preview){ExitThread();return;}if(exiting)return;
-   exiting=true;stopAt=DateTime.UtcNow;
+   exiting=true;stopAt=DateTime.UtcNow;StartupOptions.StopWatcher();
    try{if(owner!=null&&!owner.HasExited&&OwnPython(owner))using(var signal=EventWaitHandle.OpenExisting(@"Local\DotWake.StopListener"))signal.Set();}catch{}
    RefreshLabels();
   }
@@ -66,7 +66,7 @@ static class DotWakeTray {
   }
   static void CloseOwnHelpers(){
    // Only binaries belonging to this installation. Never touch ChatGPT or other Python installs.
-   foreach(string name in new[]{"CallPanelV39","CallPanelV38","WakeState","WakeRefreshTransparentV2","HiddenCallControl","ParkChatWindow","python","pythonw"}){
+   foreach(string name in new[]{"CallPanelV39","CallPanelV38","WakeState","WakeRefreshTransparentV2","HiddenCallControl","ParkChatWindow","DotWakeListener","python","pythonw"}){
     foreach(var p in Process.GetProcessesByName(name))using(p){
      if(!OwnHelper(p)&&!OwnPython(p))continue;
      try{if(p.MainWindowHandle!=IntPtr.Zero){p.CloseMainWindow();if(p.WaitForExit(500))continue;}p.Kill();}catch{}

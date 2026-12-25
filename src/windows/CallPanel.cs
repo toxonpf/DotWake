@@ -9,6 +9,7 @@ using UIA = System.Windows.Automation;
 internal static class Program {
     [STAThread]
     static void Main(string[] args) {
+        if(args.Length==1&&args[0]=="--test-call-detection"){CallPanel.TestCallDetection();return;}
         if(args.Length==1&&args[0]=="--debug"){Application.EnableVisualStyles();Application.SetCompatibleTextRenderingDefault(false);SpeechDebugWindow.Run();return;}
         if(args.Length==1&&args[0]=="--test-update"){UpdateClient.Test();return;}if(args.Length==1&&args[0]=="--test-debug"){SpeechDebugWindow.Test();WakeSettings.TestVisibility();return;}
         if(args.Length==1&&args[0]=="--activity-self-test"){CallPanel.TestActivitySignals();WakeSettings.Test();return;} if(args.Length==1&&args[0]=="--render-settings-preview"){Application.EnableVisualStyles();Application.SetCompatibleTextRenderingDefault(false);WakeSettings.Render();return;} if(args.Length==1&&args[0]=="--settings"){try{using(var signal=EventWaitHandle.OpenExisting(@"Local\DotWake.OpenSettings")){signal.Set();return;}}catch(WaitHandleCannotBeOpenedException){}Application.EnableVisualStyles();Application.SetCompatibleTextRenderingDefault(false);WakeSettings.Edit(null);return;}
@@ -184,17 +185,17 @@ internal sealed class CallPanel : Form {
     }
     Stopwatch elapsed; TimeSpan elapsedOffset=TimeSpan.Zero; bool originalTimerSynced;
     bool busy, polling, queuedReconnect, confirmed, audioConfirmed, muted, hangupPending; bool? queuedControl; DateTime hangupSince; bool? pendingAction, expectedMute; DateTime expectedSince; Process worker; bool workerReady, controlsNeedRecovery; int initialHiddenAttempts; DateTime nextInitialHidden; int workerHwnd, workerPid; DateTime pendingUntil;
-    int missing; string lastStateDiagnostic;
+    int missing; string lastStateDiagnostic; bool nativeReady; int nativeHwnd,nativePid;
     Point dragStart;
     Point windowStart;
     bool dragging;
-    static readonly string[] MicNames = {"Отключить микрофон","Включить микрофон","Выключить микрофон","Включить звук микрофона","Mute microphone","Unmute microphone","Mute mic","Unmute mic"};
-    static bool NamedMuted(string name){return name=="Включить микрофон"||name=="Включить звук микрофона"||name=="Unmute microphone"||name=="Unmute mic";}
-    static readonly string[] EndNames = {"Завершить звонок","End call"};
-    static readonly string[] StartNames = {"Начать звонок","Start call"};
+    static readonly string[] MicNames = {"Отключить микрофон","Включить микрофон","Выключить микрофон","Включить звук микрофона","Mute microphone","Unmute microphone","Mute mic","Unmute mic","Turn off microphone","Turn on microphone","Turn microphone off","Turn microphone on","マイクをミュート","マイクのミュートを解除"};
+    static bool NamedMuted(string name){return name=="Включить микрофон"||name=="Включить звук микрофона"||name=="Unmute microphone"||name=="Unmute mic"||name=="Turn on microphone"||name=="Turn microphone on"||name=="マイクのミュートを解除";}
+    static readonly string[] EndNames = {"Завершить звонок","Закончить звонок","End call","Hang up","Leave call","通話を終了"};
+    static readonly string[] StartNames = {"Начать звонок","Позвонить","Start call","Call Dot","通話を開始"};
     sealed class State {
         public UIA.AutomationElement Mic, End, Start;
-        public bool Active, ActiveMarker, Muted, Available, MicReady, EndReady, StartReady; public int Hwnd, Pid; public int? OfficialElapsed; public string DotName;
+        public bool Active, ActiveMarker, Muted, Available, MicReady, EndReady, StartReady, NativeReady; public int Candidates; public int Hwnd, Pid; public int? OfficialElapsed; public string DotName;
     }
     public CallPanel(bool isPreview, bool initiatedCall=false, long startedMs=0) {
         preview = isPreview;initiated=initiatedCall;if(!preview)settingsSignal=new EventWaitHandle(false,EventResetMode.AutoReset,@"Local\DotWake.OpenSettings");activityNotBefore=startedMs>0?startedMs-1000:UnixMilliseconds()-3000;
@@ -677,28 +678,48 @@ internal sealed class CallPanel : Form {
     static bool Supports(UIA.AutomationElement el,UIA.AutomationPattern pattern) {
         object p;return el!=null && el.Current.IsEnabled && el.TryGetCurrentPattern(pattern,out p);
     }
+    static bool ConfirmedActive(bool end,bool marker,bool startOn){return end||marker||startOn;}
+    static bool NativeActionTarget(bool active,bool native,int hwnd,int pid,int expectedHwnd,int expectedPid){
+        return active&&native&&hwnd!=0&&pid!=0&&hwnd==expectedHwnd&&pid==expectedPid;
+    }
+    public static void TestCallDetection(){
+        if(ConfirmedActive(false,false,false)||!ConfirmedActive(true,false,false)||!ConfirmedActive(false,true,false)||!ConfirmedActive(false,false,true))throw new Exception("Call classification failed");
+        if(!NativeActionTarget(true,true,123,456,123,456)||NativeActionTarget(false,true,123,456,123,456)||NativeActionTarget(true,false,123,456,123,456)||NativeActionTarget(true,true,123,456,124,456)||NativeActionTarget(true,true,123,456,123,457))throw new Exception("Native action target guard failed");
+        if(!NamedMuted("Unmute microphone")||NamedMuted("Mute microphone")||!NamedMuted("Turn microphone on")||NamedMuted("Turn microphone off"))throw new Exception("Microphone labels failed");
+    }
     static State Read() {
         var result=new State();
-        var windows=UIA.AutomationElement.RootElement.FindAll(UIA.TreeScope.Children,Names("ChatGPT"));
+        string title="ChatGPT", process="ChatGPT", startName=null, startId=null;
+        try {
+            var path=System.IO.Path.Combine(AppDomain.CurrentDomain.BaseDirectory,"call-button.json");
+            var cfg=new System.Web.Script.Serialization.JavaScriptSerializer().Deserialize<System.Collections.Generic.Dictionary<string,object>>(System.IO.File.ReadAllText(path));
+            string t=Convert.ToString(cfg["windowName"]), proc=Convert.ToString(cfg["processName"]);
+            if(!String.IsNullOrWhiteSpace(t)&&System.Text.RegularExpressions.Regex.IsMatch(proc,@"(?i)openai|chatgpt|codex")){
+                title=t;process=proc;startName=Convert.ToString(cfg["name"]);if(cfg.ContainsKey("automationId"))startId=Convert.ToString(cfg["automationId"]);
+            }
+        }catch{}
+        var windows=UIA.AutomationElement.RootElement.FindAll(UIA.TreeScope.Children,Names(title));
         UIA.AutomationElement target=null;
         foreach(UIA.AutomationElement w in windows) {
-            using(var proc=Process.GetProcessById(w.Current.ProcessId)) {
-                if(!String.Equals(proc.ProcessName,"ChatGPT",StringComparison.OrdinalIgnoreCase))continue;
-            }
+            try{using(var proc=Process.GetProcessById(w.Current.ProcessId)) {
+                if(!String.Equals(proc.ProcessName,process,StringComparison.OrdinalIgnoreCase))continue;
+            }}catch{continue;}
+            result.Candidates++;
             if(target!=null)return result;
             target=w;
         }
         if(target==null)return result;
         result.Available=true;result.Hwnd=target.Current.NativeWindowHandle;result.Pid=target.Current.ProcessId;
         result.End=Unique(target,EndNames);
-        result.ActiveMarker=Unique(target,new[]{"Звонок в процессе","Call in progress"})!=null;
-        result.Start=Unique(target,StartNames);
+        result.ActiveMarker=Unique(target,new[]{"Звонок в процессе","Call in progress","通話中"})!=null;
+        result.Start=Unique(target,String.IsNullOrEmpty(startName)?StartNames:new[]{startName});
+        if(result.Start!=null&&!String.IsNullOrEmpty(startId)&&result.Start.Current.AutomationId!=startId)result.Start=null;
         bool startOn=false;
         object startPattern;
         if(result.Start!=null&&result.Start.TryGetCurrentPattern(UIA.TogglePattern.Pattern,out startPattern))
             startOn=((UIA.TogglePattern)startPattern).Current.ToggleState==UIA.ToggleState.On;
-        result.Active=result.End!=null||result.ActiveMarker||startOn;
-        if(!result.Active){result.Start=Unique(target,StartNames);result.StartReady=result.Start!=null && result.Start.Current.IsEnabled;return result;}
+        result.Active=ConfirmedActive(result.End!=null,result.ActiveMarker,startOn);
+        if(!result.Active){result.StartReady=result.Start!=null&&result.Start.Current.IsEnabled&&(result.Start.TryGetCurrentPattern(UIA.TogglePattern.Pattern,out startPattern)?((UIA.TogglePattern)startPattern).Current.ToggleState==UIA.ToggleState.Off:Supports(result.Start,UIA.InvokePattern.Pattern));return result;}
         result.Mic=Unique(target,MicNames);
         object p;
         if(result.Mic!=null && result.Mic.Current.IsEnabled) {
@@ -714,6 +735,7 @@ internal sealed class CallPanel : Form {
         }
         // The Python worker independently verifies an actual Invoke/Legacy action before dispatch.
         result.EndReady=result.End!=null && result.End.Current.IsEnabled;
+        result.NativeReady=result.Hwnd!=0&&result.MicReady&&result.EndReady&&Supports(result.End,UIA.InvokePattern.Pattern)&&(Supports(result.Mic,UIA.TogglePattern.Pattern)||Supports(result.Mic,UIA.InvokePattern.Pattern));
         // Inspect only the call card for a duration label, if the native UI exposes one.
         if(result.End!=null)try{
             var card=UIA.TreeWalker.RawViewWalker.GetParent(result.End);
@@ -747,14 +769,15 @@ internal sealed class CallPanel : Form {
         try{System.IO.File.AppendAllText(System.IO.Path.Combine(AppDomain.CurrentDomain.BaseDirectory,"diagnostics","audio-call-state.log"),DateTime.Now.ToString("s")+" ChatGPT capture+render active; timer started"+Environment.NewLine);}catch{}
     }
     void LogState(State state) {
-        var summary=state==null?"unavailable":String.Format("available={0} active={1} mic={2} end={3} start={4} worker={5}",state.Available,state.Active,state.MicReady,state.EndReady,state.StartReady,workerReady);
+        var summary=state==null?"unavailable":String.Format("windows={0} available={1} active={2} marker={3} mic={4} end={5} start={6} native={7} worker={8}",state.Candidates,state.Available,state.Active,state.ActiveMarker,state.MicReady,state.EndReady,state.StartReady,state.NativeReady,workerReady);
         if(summary==lastStateDiagnostic)return;lastStateDiagnostic=summary;
         try{var dir=System.IO.Path.Combine(AppDomain.CurrentDomain.BaseDirectory,"diagnostics");System.IO.Directory.CreateDirectory(dir);System.IO.File.AppendAllText(System.IO.Path.Combine(dir,"panel-call-state.log"),DateTime.Now.ToString("s")+" "+summary+Environment.NewLine);}catch{}
     }
     void Apply(State state) {
         if(IsDisposed)return;
         LogState(state);
-        if(!controlsRevealed&&initiated&&initialHiddenAttempts==0&&(state==null||!state.Available||!state.Active||!state.MicReady||!state.EndReady)){ProbeInitialHidden();return;}
+        nativeReady=state!=null&&state.NativeReady;nativeHwnd=nativeReady?state.Hwnd:0;nativePid=nativeReady?state.Pid:0;
+        if(!controlsRevealed&&initiated&&initialHiddenAttempts==0&&(state==null||!state.Available||!state.Active)){ProbeInitialHidden();return;}
         if(state==null||!state.Available) {
             if(!confirmed&&initiated&&initialHiddenAttempts<1&&DateTime.UtcNow>=nextInitialHidden){ProbeInitialHidden();return;}
             controlsNeedRecovery=confirmed; if(worker!=null)StopWorker(); mic.Enabled=end.Enabled=confirmed&&!hangupPending; if(!confirmed&&initialHiddenAttempts>0)SetFallback(true);
@@ -768,9 +791,9 @@ internal sealed class CallPanel : Form {
             hangupPending=false;((PillButton)end).SetLoading(false);clock.Text="Завершение не подтверждено";Show();
         }
         if(state.Active) {
-            if(state.MicReady&&state.EndReady&&workerReady)SetFallback(false);
+            SetFallback(false);
             missing=0;
-            if(!confirmed){confirmed=true;if(elapsed==null)elapsed=Stopwatch.StartNew();clock.Text=Format(elapsedOffset+elapsed.Elapsed);} if(!originalTimerSynced&&state.OfficialElapsed.HasValue){originalTimerSynced=true;elapsedOffset=TimeSpan.FromSeconds(state.OfficialElapsed.Value);elapsed=Stopwatch.StartNew();clock.Text=Format(elapsedOffset);} controlsNeedRecovery=!state.MicReady||!state.EndReady; if((state.MicReady||state.EndReady)&&(worker==null || worker.HasExited || workerHwnd!=state.Hwnd || workerPid!=state.Pid))StartWorker(state);
+            if(!confirmed){confirmed=true;if(elapsed==null)elapsed=Stopwatch.StartNew();clock.Text=Format(elapsedOffset+elapsed.Elapsed);} if(!originalTimerSynced&&state.OfficialElapsed.HasValue){originalTimerSynced=true;elapsedOffset=TimeSpan.FromSeconds(state.OfficialElapsed.Value);elapsed=Stopwatch.StartNew();clock.Text=Format(elapsedOffset);} controlsNeedRecovery=!state.MicReady||!state.EndReady; if(nativeReady){if(worker!=null)StopWorker();}else if((state.MicReady||state.EndReady)&&(worker==null || worker.HasExited || workerHwnd!=state.Hwnd || workerPid!=state.Pid))StartWorker(state);
             if(state.MicReady) {
                 if(expectedMute.HasValue && state.Muted==expectedMute.Value) {
                     expectedMute=null;tips.SetToolTip(mic,mic.AccessibleName);
@@ -778,7 +801,7 @@ internal sealed class CallPanel : Form {
                 }
                 if(!expectedMute.HasValue && muted!=state.Muted)SetMuted(state.Muted);
             }
-            mic.Enabled=confirmed&&!hangupPending&&(workerReady||controlsNeedRecovery);end.Enabled=mic.Enabled;if(workerReady&&state.MicReady&&state.EndReady)SetFallback(false);if(workerReady && pendingAction.HasValue){bool next=pendingAction.Value;pendingAction=null;if(DateTime.UtcNow<pendingUntil && state.EndReady&&state.MicReady){Request(next);return;}}
+            mic.Enabled=confirmed&&!hangupPending&&(nativeReady||workerReady||controlsNeedRecovery);end.Enabled=mic.Enabled;if((workerReady||nativeReady) && pendingAction.HasValue){bool next=pendingAction.Value;pendingAction=null;if(DateTime.UtcNow<pendingUntil && state.EndReady&&state.MicReady){Request(next);return;}}
             string label=muted?"Включить микрофон":"Отключить микрофон";
             if(mic.AccessibleName!=label){mic.AccessibleName=label;tips.SetToolTip(mic,label);}
         } else {
@@ -928,12 +951,37 @@ internal sealed class CallPanel : Form {
             if(diff<20)throw new InvalidOperationException("Loading glyph not visible immediately");
         }
     }
+    // Revalidate the same unique native call on each explicit click; never retry a possibly delivered action.
+    void DispatchNative(bool hangup){
+        busy=true;BeginControlLoading(hangup);
+        int hwnd=nativeHwnd,pid=nativePid;bool desired=!muted;
+        ThreadPool.QueueUserWorkItem(delegate{
+            bool attempted=false,accepted=false;
+            try{
+                var s=Read();object p;
+                if(NativeActionTarget(s.Active,s.NativeReady,s.Hwnd,s.Pid,hwnd,pid)){
+                    if(hangup){if(s.End.TryGetCurrentPattern(UIA.InvokePattern.Pattern,out p)){attempted=true;((UIA.InvokePattern)p).Invoke();accepted=true;}}
+                    else if(s.Muted==desired)accepted=true;
+                    else if(s.Mic.TryGetCurrentPattern(UIA.TogglePattern.Pattern,out p)){attempted=true;((UIA.TogglePattern)p).Toggle();accepted=true;}
+                    else if(s.Mic.TryGetCurrentPattern(UIA.InvokePattern.Pattern,out p)){attempted=true;((UIA.InvokePattern)p).Invoke();accepted=true;}
+                }
+            }catch{}
+            try{BeginInvoke((Action)delegate{
+                busy=false;((PillButton)(hangup?end:mic)).SetLoading(false);
+                if(hangup&&(accepted||attempted)){hangupPending=true;hangupSince=DateTime.UtcNow;((PillButton)end).SetLoading(true);}
+                else if(!hangup&&accepted){expectedMute=desired;expectedSince=DateTime.UtcNow;SetMuted(desired);}
+                else if(!accepted)clock.Text="Действие не подтверждено";
+                RefreshState();
+            });}catch{}
+        });
+    }
     void Request(bool hangup) {
         if(IsDisposed||!confirmed||hangupPending)return;
         if(busy){
             if(polling&&!queuedControl.HasValue&&!queuedReconnect){queuedControl=hangup;BeginControlLoading(hangup);}
             return;
         }
+        if(nativeReady){DispatchNative(hangup);return;}
         if(controlsNeedRecovery||worker==null||worker.HasExited||!workerReady){RecoverControls(hangup);return;}
         if(worker==null||worker.HasExited){clock.Text="Обработчик недоступен";RefreshState();return;}
         busy=true;BeginControlLoading(hangup);

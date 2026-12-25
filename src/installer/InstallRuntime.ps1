@@ -29,7 +29,8 @@ if(!$CopyOnly){
     $oldScript=Join-Path $Destination "wake_loop.py"
     if((Test-Path -LiteralPath $oldPython) -and (Test-Path -LiteralPath $oldScript)){
         $rootPrefix=Join-Path $Destination ".venv\"
-        $oldProcesses=@(Get-Process -Name python,pythonw -ErrorAction SilentlyContinue | Where-Object {$_.Path -and $_.Path.StartsWith($rootPrefix,[StringComparison]::OrdinalIgnoreCase)})
+        $oldListener=Join-Path $Destination "DotWakeListener.exe"
+        $oldProcesses=@(Get-Process -Name python,pythonw,DotWakeListener -ErrorAction SilentlyContinue | Where-Object {$_.Path -and ($_.Path -eq $oldListener -or $_.Path.StartsWith($rootPrefix,[StringComparison]::OrdinalIgnoreCase))})
         if($oldProcesses.Count){
             $restartListener=$Update
             & $oldPython $oldScript --stop
@@ -44,7 +45,7 @@ if($Update){
 }
 Write-Output "STAGE|1"
 New-Item -ItemType Directory -Path $Destination -Force | Out-Null
-$files=@("version.txt","Uninstall.ps1","BackgroundCall.py","CallControlActionV7.py","CallButton.ps1","dotwake.py","wake_loop.py","WakeBackground.pyw","ReconnectBackground.py","RecoverCallWindow.py","requirements.txt","Panel.cmd","PanelPreview.cmd","PanelStart.cmd","WakeLoop.cmd","StopWake.cmd","Calibrate.cmd","Settings.cmd","CallPanelV39.exe","DotWakeTray.exe","HiddenCallControl.exe","ParkChatWindow.exe","WakeRefreshTransparentV2.exe","WakeState.exe","README.md","THIRD-PARTY-NOTICES.md")
+$files=@("version.txt","Uninstall.ps1","BackgroundCall.py","CallControlActionV7.py","CallButton.ps1","dotwake.py","wake_loop.py","WakeBackground.pyw","ReconnectBackground.py","RecoverCallWindow.py","requirements.txt","Panel.cmd","PanelPreview.cmd","PanelStart.cmd","WakeLoop.cmd","StopWake.cmd","Calibrate.cmd","Settings.cmd","CallPanelV39.exe","DotWakeListener.exe","DotWakeTray.exe","HiddenCallControl.exe","ParkChatWindow.exe","WakeRefreshTransparentV2.exe","WakeState.exe","README.md","THIRD-PARTY-NOTICES.md")
 $restoreFiles=$files+@(".dotwake-install","settings.txt","voice-mic.txt","voice-volume.txt","tray-visible.txt","call-button.json","runtime-state\SetActivity.ps1","VOSK-LICENSE.txt","autostart-requested")
 if($Update){
     $rollback=Join-Path $Destination (".update-backup-"+[Guid]::NewGuid().ToString("N"))
@@ -116,7 +117,7 @@ if($LocalAppearance -and (Test-Path -LiteralPath $LocalAppearance)){
     foreach($folder in "avatar-v14-loops","avatar-v14-transitions"){ $source=Join-Path $LocalAppearance $folder; $target=Join-Path $Destination $folder; if((Test-Path -LiteralPath $source) -and !(Test-Path -LiteralPath $target)){Copy-Item -LiteralPath $source -Destination $target -Recurse} }
 }
 Write-Output "STAGE|5"
-& ".\.venv\Scripts\python.exe" wake_loop.py --self-test
+& ".\DotWakeListener.exe" --self-test
 if($LASTEXITCODE){throw "Model self-test failed."}
 Write-Output "STAGE|6"
 if(!$NoShortcuts){

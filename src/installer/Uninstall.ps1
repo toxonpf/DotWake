@@ -1,4 +1,4 @@
-﻿param([ValidateSet('en','ru')][string]$Language='en',[switch]$Preview)
+param([ValidateSet('en','ru')][string]$Language='en',[switch]$Preview)
 $ErrorActionPreference='Stop'
 Add-Type -AssemblyName System.Windows.Forms,System.Drawing
 function T($ru,$en){if($Language -eq 'ru'){$ru}else{$en}}
@@ -6,7 +6,7 @@ $root=[IO.Path]::GetFullPath($PSScriptRoot).TrimEnd('\')
 $marker=Join-Path $root '.dotwake-install'
 $parent=Split-Path -Parent $root
 $installRoot=if((Split-Path -Leaf $root) -eq 'app' -and (Test-Path -LiteralPath (Join-Path $parent '.dotwake-install'))){$parent}else{$root}
-$knownFiles=@('version.txt','BackgroundCall.py','CallControlActionV7.py','CallButton.ps1','dotwake.py','wake_loop.py','WakeBackground.pyw','ReconnectBackground.py','RecoverCallWindow.py','requirements.txt','Panel.cmd','PanelPreview.cmd','PanelStart.cmd','WakeLoop.cmd','StopWake.cmd','Calibrate.cmd','Settings.cmd','CallPanelV39.exe','DotWakeTray.exe','tray-status.txt','tray-status.tmp','wake-loop.log','CallPanelV38.exe','HiddenCallControl.exe','ParkChatWindow.exe','WakeRefreshTransparentV2.exe','WakeState.exe','README.md','THIRD-PARTY-NOTICES.md','VOSK-LICENSE.txt','autostart-requested','panel-action.txt','Uninstall.ps1')
+$knownFiles=@('version.txt','BackgroundCall.py','CallControlActionV7.py','CallButton.ps1','dotwake.py','wake_loop.py','WakeBackground.pyw','ReconnectBackground.py','RecoverCallWindow.py','requirements.txt','Panel.cmd','PanelPreview.cmd','PanelStart.cmd','WakeLoop.cmd','StopWake.cmd','Calibrate.cmd','Settings.cmd','CallPanelV39.exe','DotWakeTray.exe','DotWakeListener.exe','tray-status.txt','tray-status.tmp','wake-loop.log','CallPanelV38.exe','HiddenCallControl.exe','ParkChatWindow.exe','WakeRefreshTransparentV2.exe','WakeState.exe','README.md','THIRD-PARTY-NOTICES.md','VOSK-LICENSE.txt','autostart-requested','panel-action.txt','Uninstall.ps1')
 $knownDirs=@('.venv','vosk-model-small-en-us-0.15','vosk-model-small-ru-0.22','vosk-model-small-ja-0.22','runtime-state','diagnostics','__pycache__')
 function Assert-InstallRoot {
     if($root -eq [IO.Path]::GetPathRoot($root).TrimEnd('\') -or !(Test-Path -LiteralPath $marker -PathType Leaf)){throw (T 'Не найдена корректная установка DotWake.' 'A valid DotWake installation was not found.')}
@@ -44,7 +44,8 @@ function Invoke-Uninstall([bool]$keep) {
     foreach($name in $knownDirs+$knownFiles+@('settings.txt','call-button.json','tray-visible.txt','voice-mic.txt','voice-volume.txt')){
         $path=Join-Path $root $name;if(Test-Path -LiteralPath $path){Assert-OwnedTree $path}
     }
-    $processes=@(Get-Process -Name CallPanelV39,DotWakeTray,CallPanelV38,HiddenCallControl,ParkChatWindow,WakeRefreshTransparentV2,WakeState,python,pythonw -ErrorAction SilentlyContinue|Where-Object{
+    foreach($watcher in @(Get-Process -Name DotWake -ErrorAction SilentlyContinue|Where-Object {$_.Path -ieq (Join-Path $installRoot "DotWake.exe")})){Stop-Process -InputObject $watcher -Force;if(!$watcher.WaitForExit(5000)){throw "DotWake startup launcher did not stop."}}
+    $processes=@(Get-Process -Name CallPanelV39,DotWakeTray,DotWakeListener,CallPanelV38,HiddenCallControl,ParkChatWindow,WakeRefreshTransparentV2,WakeState,python,pythonw -ErrorAction SilentlyContinue|Where-Object{
         $_.Path -and ($_.Path.StartsWith($root+'\.venv\',[StringComparison]::OrdinalIgnoreCase) -or ((Split-Path -Parent $_.Path) -ieq $root -and $_.Name -notin @('python','pythonw')))
     })
     foreach($process in $processes){Stop-Process -Id $process.Id -ErrorAction Stop;if(!$process.WaitForExit(10000)){throw 'DotWake did not stop.'}}

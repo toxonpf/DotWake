@@ -24,22 +24,28 @@ function Assert-UnderRoot([string]$path){
 }
 $oldRoot=if(Test-Path -LiteralPath "$app\.dotwake-install" -PathType Leaf){$app}else{$root}
 $legacy=(($oldRoot -ieq $root) -and (Test-Path -LiteralPath "$root\WakeBackground.pyw") -and (Test-Path -LiteralPath $rootMarker))
-$oldRunning=@(Get-Process -Name python,pythonw -ErrorAction SilentlyContinue|Where-Object {$_.Path -and $_.Path.StartsWith($oldRoot+'\.venv\',[StringComparison]::OrdinalIgnoreCase)}).Count -gt 0
+$oldRunning=@(Get-Process -Name python,pythonw,DotWakeListener -ErrorAction SilentlyContinue|Where-Object {$_.Path -and ($_.Path -ieq (Join-Path $oldRoot "DotWakeListener.exe") -or $_.Path.StartsWith($oldRoot+'\.venv\',[StringComparison]::OrdinalIgnoreCase))}).Count -gt 0
 $startupPath=Join-Path ([Environment]::GetFolderPath("Startup")) "DotWake.lnk"
 $hadStartup=$false
+$startupArgs="--startup"
+$watcherRunning=@(Get-Process -Name DotWake -ErrorAction SilentlyContinue|Where-Object {$_.Path -ieq (Join-Path $root "DotWake.exe")}).Count -gt 0
 if(!$NoShortcuts -and (Test-Path -LiteralPath $startupPath -PathType Leaf)){
     $wsh=New-Object -ComObject WScript.Shell
     $oldLink=$wsh.CreateShortcut($startupPath)
-    $hadStartup=($oldLink.TargetPath.StartsWith($root+'\',[StringComparison]::OrdinalIgnoreCase) -and $oldLink.Arguments -like '*WakeBackground.pyw*')
+    $hadStartup=($oldLink.TargetPath.StartsWith($root+'\',[StringComparison]::OrdinalIgnoreCase) -and $oldLink.Arguments -like '*WakeBackground.pyw*') -or ($oldLink.TargetPath -ieq (Join-Path $root "DotWake.exe") -and $oldLink.Arguments -in @("--startup","--watch-chatgpt"))
+    if($hadStartup -and $oldLink.Arguments -eq "--watch-chatgpt"){$startupArgs="--watch-chatgpt"}
 }
 function Stop-OldRuntime{
+    foreach($watcher in @(Get-Process -Name DotWake -ErrorAction SilentlyContinue|Where-Object {$_.Path -ieq (Join-Path $root "DotWake.exe")})){
+        if(!$watcher.HasExited){Stop-Process -InputObject $watcher -Force;if(!$watcher.WaitForExit(5000)){throw "DotWake startup launcher did not stop."}}
+    }
     $panelPath=Join-Path $oldRoot "CallPanelV39.exe"
     foreach($panel in @(Get-Process -Name CallPanelV39 -ErrorAction SilentlyContinue|Where-Object {$_.Path -eq $panelPath})){
         if($panel.HasExited){continue};$closed=$panel.CloseMainWindow();if($closed -and $panel.WaitForExit(5000)){continue}
         if(!$panel.HasExited -and $panel.Path -eq $panelPath){Stop-Process -InputObject $panel -Force;if(!$panel.WaitForExit(5000)){throw "DotWake panel is still running."}}
     }
     if($oldRunning){
-        $processes=@(Get-Process -Name python,pythonw -ErrorAction SilentlyContinue|Where-Object {$_.Path -and $_.Path.StartsWith($oldRoot+'\.venv\',[StringComparison]::OrdinalIgnoreCase)})
+        $processes=@(Get-Process -Name python,pythonw,DotWakeListener -ErrorAction SilentlyContinue|Where-Object {$_.Path -and ($_.Path -ieq (Join-Path $oldRoot "DotWakeListener.exe") -or $_.Path.StartsWith($oldRoot+'\.venv\',[StringComparison]::OrdinalIgnoreCase))})
         & "$oldRoot\.venv\Scripts\python.exe" "$oldRoot\wake_loop.py" --stop
         foreach($proc in $processes){if(!$proc.WaitForExit(12000)){throw "DotWake listener is still stopping."}}
     }
@@ -79,7 +85,7 @@ try{
     if($legacy){
         if((Test-Path -LiteralPath $app) -and @(Get-ChildItem -LiteralPath $app -Force).Count){throw "The new app directory is not empty."}
         New-Item -ItemType Directory -Path $app -Force|Out-Null
-        $owned=@('.venv','__pycache__','vosk-model-small-en-us-0.15','vosk-model-small-ru-0.22','vosk-model-small-ja-0.22','avatar-v14-loops','avatar-v14-transitions','runtime-state','diagnostics','settings.txt','call-button.json','tray-visible.txt','voice-mic.txt','voice-volume.txt','tray-status.txt','tray-status.tmp','wake-loop.log','panel-action.txt','panel-lifecycle.txt','autostart-requested','BackgroundCall.py','Calibrate.cmd','CallButton.ps1','CallControlActionV7.py','CallPanelV39.exe','dotwake.py','DotWakeTray.exe','HiddenCallControl.exe','Panel.cmd','PanelPreview.cmd','PanelStart.cmd','ParkChatWindow.exe','README.md','ReconnectBackground.py','RecoverCallWindow.py','requirements.txt','Settings.cmd','StopWake.cmd','THIRD-PARTY-NOTICES.md','Uninstall.ps1','VOSK-LICENSE.txt','wake_loop.py','WakeBackground.pyw','WakeLoop.cmd','WakeRefreshTransparentV2.exe','WakeState.exe')
+        $owned=@('.venv','__pycache__','vosk-model-small-en-us-0.15','vosk-model-small-ru-0.22','vosk-model-small-ja-0.22','avatar-v14-loops','avatar-v14-transitions','runtime-state','diagnostics','settings.txt','call-button.json','tray-visible.txt','voice-mic.txt','voice-volume.txt','tray-status.txt','tray-status.tmp','wake-loop.log','panel-action.txt','panel-lifecycle.txt','autostart-requested','BackgroundCall.py','Calibrate.cmd','CallButton.ps1','CallControlActionV7.py','CallPanelV39.exe','dotwake.py','DotWakeTray.exe','DotWakeListener.exe','HiddenCallControl.exe','Panel.cmd','PanelPreview.cmd','PanelStart.cmd','ParkChatWindow.exe','README.md','ReconnectBackground.py','RecoverCallWindow.py','requirements.txt','Settings.cmd','StopWake.cmd','THIRD-PARTY-NOTICES.md','Uninstall.ps1','VOSK-LICENSE.txt','wake_loop.py','WakeBackground.pyw','WakeLoop.cmd','WakeRefreshTransparentV2.exe','WakeState.exe')
         foreach($name in $owned){$from=Join-Path $root $name;if(Test-Path -LiteralPath $from){Assert-UnderRoot $from;Move-Item -LiteralPath $from -Destination (Join-Path $app $name);$moved.Add($name)}}
         [IO.File]::WriteAllText("$app\.dotwake-install",[IO.File]::ReadAllText($rootMarker))
     }else{New-Item -ItemType Directory -Force -Path $app|Out-Null}
@@ -118,8 +124,8 @@ try{
         Link (Join-Path $menu "Stop listener.lnk") "$env:WINDIR\System32\cmd.exe" ("/c "+[char]34+"$app\StopWake.cmd"+[char]34) $app
         $uninstallArgs="-NoProfile -STA -WindowStyle Hidden -ExecutionPolicy Bypass -File "+[char]34+"$app\Uninstall.ps1"+[char]34+" -Language "+$Language
         Link (Join-Path $menu "Uninstall.lnk") $psExe $uninstallArgs $app
-        if($hadStartup -or ($Autostart -and (Test-Path -LiteralPath "$app\call-button.json"))){
-            Link $startupPath "$app\.venv\Scripts\pythonw.exe" ([char]34+"$app\WakeBackground.pyw"+[char]34) $app
+        if($hadStartup -or $Autostart){
+            Link $startupPath "$root\DotWake.exe" $startupArgs $root
         }
         $reg="HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\DotWake"
         New-Item -Path $reg -Force|Out-Null
@@ -151,5 +157,7 @@ try{
     }
     throw
 }finally{
-    if(!$CopyOnly){if($coreComplete -or !$legacy -and (Test-Path -LiteralPath "$app\.dotwake-install")){Start-Runtime $app}else{Start-Runtime $oldRoot}}
+    if(!$CopyOnly){if($coreComplete -or !$legacy -and (Test-Path -LiteralPath "$app\.dotwake-install")){Start-Runtime $app}else{Start-Runtime $oldRoot}
+        if($watcherRunning -and $startupArgs -eq "--watch-chatgpt" -and (Test-Path -LiteralPath "$root\DotWake.exe")){Start-Process -WindowStyle Hidden -FilePath "$root\DotWake.exe" -ArgumentList "--watch-chatgpt" -WorkingDirectory $root}
+    }
 }
