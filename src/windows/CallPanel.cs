@@ -15,11 +15,11 @@ internal static class Program {
         int startedIndex=Array.IndexOf(args,"--started-ms");long startedMs=0;
         if(startedIndex>=0&&startedIndex+1<args.Length)long.TryParse(args[startedIndex+1],out startedMs);
         bool created;
-        using (var mutex = new Mutex(true, (args.Length==1 && (args[0]=="--render-preview"||args[0]=="--test-inline"||args[0]=="--test-controls")) ? @"Local\DotWake.RenderPreview" : (preview ? @"Local\DotWake.PanelPreview" : @"Local\DotWake.CallPanel"), out created)) {
+        using (var mutex = new Mutex(true, (args.Length==1 && (args[0]=="--render-preview"||args[0]=="--test-inline"||args[0]=="--test-controls"||args[0]=="--test-layout-motion")) ? @"Local\DotWake.RenderPreview" : (preview ? @"Local\DotWake.PanelPreview" : @"Local\DotWake.CallPanel"), out created)) {
             if (!created) return;
             Application.EnableVisualStyles();
             Application.SetCompatibleTextRenderingDefault(false);
-            if(args.Length==1 && args[0]=="--render-preview"){using(var panel=new CallPanel(true)){panel.RenderPreviews();}return;}if(args.Length==1&&args[0]=="--test-inline"){using(var panel=new CallPanel(true)){panel.TestInline();}return;}if(args.Length==1&&args[0]=="--test-controls"){using(var panel=new CallPanel(true)){panel.TestControlClicks();}return;} Application.Run(new CallPanel(preview,initiated,startedMs));
+            if(args.Length==1 && args[0]=="--render-preview"){using(var panel=new CallPanel(true)){panel.RenderPreviews();}return;}if(args.Length==1&&args[0]=="--test-inline"){using(var panel=new CallPanel(true)){panel.TestInline();}return;}if(args.Length==1&&args[0]=="--test-controls"){using(var panel=new CallPanel(true)){panel.TestControlClicks();}return;} if(args.Length==1&&args[0]=="--test-layout-motion"){using(var panel=new CallPanel(true)){panel.TestLayoutMotion();}return;} Application.Run(new CallPanel(preview,initiated,startedMs));
         }
     }
 }
@@ -62,7 +62,7 @@ internal sealed class CallPanel : Form {
            throw new InvalidOperationException("Activity parser self-test failed.");
     }
     void RefreshActivityHint(){
-        if(preview||!confirmed)return;
+        if(preview||(!confirmed&&!audioConfirmed))return;
         int next=0;
         var path=System.IO.Path.Combine(AppDomain.CurrentDomain.BaseDirectory,"runtime-state","activity.txt");
         try{
@@ -78,7 +78,7 @@ internal sealed class CallPanel : Form {
     readonly Stopwatch drawerClock=new Stopwatch(); DrawerRow[] drawerRows; int drawerBase=122, drawerHeight=284, drawerFrom, drawerTo; bool drawerOpen, drawerAnchorBottom; int drawerFixedEdge; Bitmap drawerSnapshot; WakeSettings.InlineSettings settingsPanel; bool settingsOpen,pendingSettings; EventWaitHandle settingsSignal;
     Rectangle AvatarSource(int frame){return new Rectangle((frame%12)*64,(frame/12)*64,64,64);}
     int CurrentAvatarFrame() {
-        int tick=(preview||confirmed)?(int)(animationClock.Elapsed.TotalSeconds*30):0;
+        int tick=(preview||confirmed||audioConfirmed)?(int)(animationClock.Elapsed.TotalSeconds*30):0;
         return transitionAtlas!=null?Math.Min(transitionCount-1,transitionFirst+tick):(avatarOffset+tick)%avatarFrameCount;
     }
     void AdvanceAvatar() {
@@ -93,7 +93,11 @@ internal sealed class CallPanel : Form {
         g.DrawImage(transitionAtlas??avatarAtlas,new Rectangle(0,0,64,64),AvatarSource(CurrentAvatarFrame()),GraphicsUnit.Pixel);
     }
     void DrawDefaultAvatar(Graphics g){
-        DotWakeArt.Draw(g,new RectangleF(7,8,48,48),0,0,0);
+                float seconds=(preview||confirmed||audioConfirmed)?(float)lifetime.Elapsed.TotalSeconds:0;
+        float lift=(float)Math.Sin(seconds*2.2f)*1.3f;
+        float tilt=(float)Math.Sin(seconds*1.5f)*2.5f;
+        float blink=(seconds%5.6f)>5.2f?(float)Math.Sin((seconds%5.6f-5.2f)/.4f*Math.PI):0;
+        DotWakeArt.Draw(g,new RectangleF(7,8,48,48),blink,tilt,lift);
         int n=Math.Max(0,Math.Min(7,avatarState));if(n!=0){
           using(var b=new SolidBrush(Color.FromArgb(91,91,91)))g.FillEllipse(b,41,8,16,16);
           using(var p=new Pen(Color.White,1.5f)){p.StartCap=LineCap.Round;p.EndCap=LineCap.Round;
@@ -254,7 +258,7 @@ internal sealed class CallPanel : Form {
             if((confirmed||audioConfirmed) && elapsed!=null && !hangupPending && clock.Text!="Завершение не подтверждено") clock.Text=Format(elapsedOffset+elapsed.Elapsed);RefreshActivityHint();
             RefreshState();
         };
-        avatarTimer.Interval=15; avatarTimer.Tick+=delegate { AdvanceDrawer(); ((PillButton)mic).AnimateLoading();((PillButton)end).AnimateLoading();((PillButton)backgroundFallback).AnimateLoading(); if(preview||confirmed){AdvanceAvatar();int next=CurrentAvatarFrame();if(next!=lastAvatarFrame){lastAvatarFrame=next;Invalidate(new Rectangle(0,0,64,64));}} }; Shown+=delegate { avatarTimer.Start();if(!preview){RefreshState();timer.Start();} };
+        avatarTimer.Interval=15; avatarTimer.Tick+=delegate { AdvanceDrawer(); ((PillButton)mic).AnimateLoading();((PillButton)end).AnimateLoading();((PillButton)backgroundFallback).AnimateLoading(); if(preview||confirmed||audioConfirmed){AdvanceAvatar();int next=avatarAtlas==null?(int)(lifetime.Elapsed.TotalSeconds*30):CurrentAvatarFrame();if(next!=lastAvatarFrame){lastAvatarFrame=next;Invalidate(new Rectangle(0,0,64,64));}} }; Shown+=delegate { avatarTimer.Start();if(!preview){RefreshState();timer.Start();} };
         FormClosed+=delegate { try{System.IO.File.AppendAllText(System.IO.Path.Combine(AppDomain.CurrentDomain.BaseDirectory,"panel-lifecycle.txt"),DateTime.Now.ToString("s")+" closed"+Environment.NewLine);}catch{} timer.Stop();timer.Dispose();StopWorker();if(settingsSignal!=null)settingsSignal.Dispose();avatarTimer.Stop();avatarTimer.Dispose();if(drawerSnapshot!=null)drawerSnapshot.Dispose();if(avatarAtlas!=null)avatarAtlas.Dispose();if(transitionAtlas!=null)transitionAtlas.Dispose();if(reference!=null)reference.Dispose();if(mutedReference!=null)mutedReference.Dispose();if(micNormalGlyph!=null)micNormalGlyph.Dispose();if(micMutedGlyph!=null)micMutedGlyph.Dispose();if(phoneGlyph!=null)phoneGlyph.Dispose();tips.Dispose(); };
     }
     void RenderChildren(Bitmap bitmap) {
@@ -452,8 +456,8 @@ internal sealed class CallPanel : Form {
     void AnimateDrawerTo(int height,bool captureSettings){
         var area=Screen.FromControl(this).WorkingArea;
         drawerFrom=ClientSize.Height;drawerTo=height;
-        if(drawerFrom==drawerBase||!drawerOpen){drawerAnchorBottom=drawerAnchorBottom||Top+height>area.Bottom-8;}
-        if(Top+height>area.Bottom-8)drawerAnchorBottom=true;
+        if(drawerFrom<=drawerBase || height>drawerFrom)
+            drawerAnchorBottom=ChooseDrawerAnchor(area,Top,Bottom,height,drawerFrom>drawerBase&&drawerAnchorBottom);
         drawerFixedEdge=drawerAnchorBottom?Bottom:Top;
         if(drawerSnapshot!=null){drawerSnapshot.Dispose();drawerSnapshot=null;drawerClock.Reset();title.Show();clock.Show();SetFallback(fallbackShown);}
         drawerSnapshot=CaptureDrawerSnapshot(captureSettings||settingsOpen);
@@ -467,8 +471,41 @@ internal sealed class CallPanel : Form {
         SetDrawerHeight((int)Math.Round(drawerFrom+(drawerTo-drawerFrom)*ease),true);
         if(t>=1){drawerClock.Reset();if(drawerSnapshot!=null){var old=drawerSnapshot;drawerSnapshot=null;old.Dispose();title.Show();clock.Show();SetFallback(fallbackShown);SetDrawerHeight(drawerTo,true);}}
     }
+    static bool ChooseDrawerAnchor(Rectangle area,int top,int bottom,int height,bool preferBottom){
+        bool down=top+height<=area.Bottom-8,up=bottom-height>=area.Top+8;
+        if(down&&up)return preferBottom;
+        if(down)return false;if(up)return true;
+        return bottom-area.Top>area.Bottom-top;
+    }
+    static int ClampDrawerTop(Rectangle area,int desired,int height){
+        int min=area.Top+8,max=Math.Max(min,area.Bottom-8-height);
+        return Math.Max(min,Math.Min(max,desired));
+    }
+    public void TestLayoutMotion(){
+        var a=new Rectangle(0,0,1920,1040);
+        if(ChooseDrawerAnchor(a,8,130,416,true))throw new InvalidOperationException("Top panel expands upwards");
+        if(!ChooseDrawerAnchor(a,910,1032,416,false))throw new InvalidOperationException("Bottom panel expands downwards");
+        foreach(var rect in new[]{a,new Rectangle(-1920,-1080,1920,1040),new Rectangle(0,0,1280,720)})
+        foreach(var top in new[]{rect.Top+8,rect.Top+rect.Height/2,rect.Bottom-130})
+        foreach(var h in new[]{122,284,416}){
+            bool anchor=ChooseDrawerAnchor(rect,top,top+122,h,true);
+            int y=ClampDrawerTop(rect,anchor?top+122-h:top,h);
+            if(y<rect.Top+8||y+h>rect.Bottom-8)throw new InvalidOperationException("Drawer crosses work area");
+        }
+        using(var first=SnapshotAvatar()){
+            Thread.Sleep(160);
+            using(var second=SnapshotAvatar()){
+                int diff=0;for(int y=0;y<64;y++)for(int x=0;x<64;x++)if(first.GetPixel(x,y)!=second.GetPixel(x,y))diff++;
+                if(diff<20)throw new InvalidOperationException("Avatar is static");
+            }
+        }
+    }
     void SetDrawerHeight(int height,bool anchor){
-        if(ClientSize.Height!=height){if(anchor&&drawerAnchorBottom)SetBounds(Left,drawerFixedEdge-height,Width,height);else ClientSize=new Size(ClientSize.Width,height);}
+        if(anchor){
+            var area=Screen.FromControl(this).WorkingArea;
+            int y=ClampDrawerTop(area,drawerAnchorBottom?drawerFixedEdge-height:drawerFixedEdge,height);
+            if(ClientSize.Height!=height||Top!=y)SetBounds(Left,y,Width,height);
+        }else if(ClientSize.Height!=height)ClientSize=new Size(ClientSize.Width,height);
         if(drawerRows!=null)foreach(var row in drawerRows){bool visible=drawerSnapshot==null&&!settingsOpen&&row.Bottom<=height-3;if(row.Visible!=visible)row.Visible=visible;}
         if(settingsPanel!=null){bool visible=drawerSnapshot==null&&settingsOpen&&settingsPanel.Bottom<=height-3;if(settingsPanel.Visible!=visible)settingsPanel.Visible=visible;}
         Invalidate();
