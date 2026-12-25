@@ -20,4 +20,4 @@ preview-*.png
 .env
 *.key
 *.pem
-dist/
+dist/autostart-requested

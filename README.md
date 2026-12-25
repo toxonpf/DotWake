@@ -35,6 +35,8 @@ DotWake listens for a configurable Russian phrase on your computer, then starts 
 
 ## Installation
 
+<div align="center"><img src="docs/installer.png" alt="DotWake graphical setup wizard" width="680"></div>
+
 Requirements: Windows x64, the official ChatGPT desktop app with access to Dot calls, Python 3.12 x64, and an internet connection for the initial dependency and model download.
 
 1. Download **DotWake-Setup.exe** from the [Releases](https://github.com/toxonpf/DotWake/releases) page.

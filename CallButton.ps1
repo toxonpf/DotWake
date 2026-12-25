@@ -46,6 +46,19 @@ try {
     Write-Host "Кнопка: $name; окно: $($cfg.windowName); процесс: $process"
     if ((Read-Host 'Это кнопка начала звонка Dot? Введи YES') -cne 'YES'){throw 'Калибровка отменена.'}
     $cfg | ConvertTo-Json | Set-Content -LiteralPath $cfgPath -Encoding UTF8
+    if(Test-Path -LiteralPath (Join-Path $PSScriptRoot "autostart-requested")){
+      try{
+        $wsh=New-Object -ComObject WScript.Shell
+        $lnkPath=Join-Path ([Environment]::GetFolderPath("Startup")) "DotWake.lnk"
+        if(!(Test-Path -LiteralPath $lnkPath)){
+          $lnk=$wsh.CreateShortcut($lnkPath)
+          $lnk.TargetPath=Join-Path $PSScriptRoot ".venv\Scripts\pythonw.exe"
+          $lnk.Arguments=[char]34+(Join-Path $PSScriptRoot "WakeBackground.pyw")+[char]34
+          $lnk.WorkingDirectory=$PSScriptRoot;$lnk.Save()
+          Write-Host "Автозапуск включён."
+        }else{Write-Host "Ярлык автозапуска уже существует и не изменён."}
+      }catch{Write-Host "Автозапуск не удалось включить."}
+    }
     Write-Host 'Кнопка сохранена. Ничего не нажато.'
     exit 0
   }

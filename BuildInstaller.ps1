@@ -10,7 +10,7 @@ try{
  foreach($name in $files){[IO.Compression.ZipFileExtensions]::CreateEntryFromFile($zip,(Join-Path $PSScriptRoot $name),$name.Replace("\","/"))|Out-Null}
 }finally{$zip.Dispose()}
 $csc="$env:WINDIR\Microsoft.NET\Framework64\v4.0.30319\csc.exe"
-& $csc /nologo /codepage:65001 /target:winexe /platform:x64 /optimize+ /out:dist\DotWake-Setup.exe /r:System.dll /r:System.Core.dll /r:System.Drawing.dll /r:System.Windows.Forms.dll /r:System.IO.Compression.dll /r:System.IO.Compression.FileSystem.dll "/resource:$payload,DotWake.Payload" src\Installer.cs
+& $csc /nologo /codepage:65001 /target:winexe /win32icon:src\DotWake.ico /platform:x64 /optimize+ /out:dist\DotWake-Setup.exe /r:System.dll /r:System.Core.dll /r:System.Drawing.dll /r:System.Windows.Forms.dll /r:System.IO.Compression.dll /r:System.IO.Compression.FileSystem.dll "/resource:$payload,DotWake.Payload" src\Installer.cs
 if($LASTEXITCODE){throw "Installer build failed"}
 $test=Start-Process -FilePath "$PSScriptRoot\dist\DotWake-Setup.exe" -ArgumentList "--verify" -Wait -PassThru -WindowStyle Hidden
 if($test.ExitCode){throw "Installer payload verification failed"}

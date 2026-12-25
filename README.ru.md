@@ -28,6 +28,8 @@ DotWake распознаёт заданную русскую фразу на к�
 
 ## Установка
 
+<div align="center"><img src="docs/installer.png" alt="DotWake graphical setup wizard" width="680"></div>
+
 Понадобятся Windows x64, официальный ChatGPT с доступом к звонкам Dot, Python 3.12 x64 и интернет для первой установки зависимостей и модели.
 
 1. Скачайте **DotWake-Setup.exe** из [Releases](https://github.com/toxonpf/DotWake/releases).
