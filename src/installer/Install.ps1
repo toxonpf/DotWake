@@ -43,8 +43,28 @@ function Stop-OldRuntime{
         & "$oldRoot\.venv\Scripts\python.exe" "$oldRoot\wake_loop.py" --stop
         foreach($proc in $processes){if(!$proc.WaitForExit(12000)){throw "DotWake listener is still stopping."}}
     }
-    foreach($proc in @(Get-Process -Name DotWakeTray,WakeState,WakeRefreshTransparentV2,HiddenCallControl,ParkChatWindow -ErrorAction SilentlyContinue|Where-Object {$_.Path -and $_.Path.StartsWith($oldRoot+'\',[StringComparison]::OrdinalIgnoreCase)})){
-        if(!$proc.WaitForExit(12000)){throw "DotWake helper is still running."}
+    # Wait for temporary window operations to restore ChatGPT before replacing their binaries.
+    foreach($proc in @(Get-Process -Name WakeRefreshTransparentV2,HiddenCallControl -ErrorAction SilentlyContinue|Where-Object {$_.Path -and (Split-Path -Parent $_.Path) -ieq $oldRoot})){
+        if(!$proc.WaitForExit(25000)){throw "DotWake window operation is still running ($($proc.Name)). Open ChatGPT and retry."}
+    }
+    foreach($proc in @(Get-Process -Name ParkChatWindow -ErrorAction SilentlyContinue|Where-Object {$_.Path -and (Split-Path -Parent $_.Path) -ieq $oldRoot})){
+        if($proc.WaitForExit(1000)){continue}
+        # A legacy parking watchdog can intentionally live for the entire call.
+        $info=Get-CimInstance Win32_Process -Filter ("ProcessId="+$proc.Id) -ErrorAction SilentlyContinue
+        if($info -and $info.ExecutablePath -ieq (Join-Path $oldRoot 'ParkChatWindow.exe') -and $info.CommandLine -match '\s+watch\s+(-?\d+)\s+(\d+)\s+(-?\d+)\s+Local\\DotWake\.Park\.[0-9a-f]{32}\s*$'){
+            $restoreArgs=@('restore',$Matches[1],$Matches[2],$Matches[3])
+            & (Join-Path $PSScriptRoot 'ParkChatWindow.exe') @restoreArgs
+            if($LASTEXITCODE -ne 0){throw "Could not restore the parked ChatGPT window. Open ChatGPT and retry."}
+        }
+        if(!$proc.WaitForExit(8000)){throw "DotWake parking helper is still running. Open ChatGPT and retry."}
+    }
+    foreach($proc in @(Get-Process -Name DotWakeTray,WakeState -ErrorAction SilentlyContinue|Where-Object {$_.Path -and (Split-Path -Parent $_.Path) -ieq $oldRoot})){
+        if($proc.WaitForExit(2000)){continue}
+        if(!$proc.HasExited -and $proc.Path -ieq (Join-Path $oldRoot ($proc.Name+'.exe'))){
+            Write-Output ("Stopping stale DotWake helper: "+$proc.Name)
+            Stop-Process -InputObject $proc -Force
+            if(!$proc.WaitForExit(5000)){throw "DotWake helper did not stop ($($proc.Name))."}
+        }
     }
 }
 function Start-Runtime([string]$folder){
