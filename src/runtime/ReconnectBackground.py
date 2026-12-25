@@ -2,23 +2,15 @@
 import subprocess,sys,time,ctypes,ctypes.wintypes as wt
 from wake_loop import ROOT,cold_main_window,CREATE_NO_WINDOW
 from pywinauto import Desktop
-from pywinauto.uia_defines import get_elem_interface
-from CallControlActionV7 import MIC,END
+
+from CallControlActionV7 import verified_controls
 START_PROBE='--probe-only' in sys.argv
 
 def checked_controls(h):
     try:
         w=Desktop(backend='uia').window(handle=h).wrapper_object()
         if w.window_text()!='ChatGPT':return None
-        def one(names):
-            items=[]
-            for n in names:items.extend(w.element_info.descendants(control_type='Button',title=n))
-            return items[0] if len(items)==1 and items[0].element.CurrentIsEnabled else None
-        mic=one(MIC);end=one(END)
-        if not mic or not end:return None
-        state=get_elem_interface(mic.element,'Toggle').CurrentToggleState
-        get_elem_interface(end.element,'Invoke')
-        return state if state in (0,1) else None
+        return verified_controls(w)
     except Exception:return None
 
 def hidden_status():

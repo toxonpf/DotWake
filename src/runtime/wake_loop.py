@@ -1,4 +1,4 @@
-"""Repeated local wake phrase; the recognizer releases the microphone during a call."""
+"""Local wake phrase and optional offline voice commands during a call."""
 import argparse
 import ctypes
 import ctypes.wintypes as wt
@@ -12,7 +12,7 @@ import time
 import threading
 import atexit
 from datetime import datetime
-from dotwake import ROOT, PHRASE, model_path, valid_phrase, matches, get_phrase
+from dotwake import ROOT, PHRASE, model_path, valid_phrase, matches, get_phrase, make_recognizer, japanese_tokens, phrase_language, normalize_phrase
 
 LOG = ROOT / "wake-loop.log"
 PANEL = ROOT / "CallPanelV39.exe"
@@ -21,6 +21,28 @@ END = ("Завершить звонок", "End call")
 ACTIVE = ("Звонок в процессе", "Call in progress")
 STOP_EVENT = r"Local\DotWake.StopListener"
 MUTEX = r"Local\DotWake.Listener"
+TRAY_STATE = ROOT / "tray-status.txt"
+_tray_state = None
+
+def tray_state(value):
+    global _tray_state
+    if value == _tray_state:
+        return
+    try:
+        tmp = TRAY_STATE.with_suffix(".tmp")
+        tmp.write_text(value, encoding="utf-8")
+        tmp.replace(TRAY_STATE)
+        _tray_state = value
+    except OSError:
+        pass
+
+def start_tray():
+    tray = ROOT / "DotWakeTray.exe"
+    if tray.is_file():
+        try:
+            subprocess.Popen([str(tray), "--owner", str(os.getpid())], cwd=ROOT, creationflags=CREATE_NO_WINDOW)
+        except OSError:
+            note("Tray icon unavailable; listener continues.")
 CREATE_NO_WINDOW = 0x08000000
 
 kernel = ctypes.WinDLL("kernel32", use_last_error=True)
@@ -71,7 +93,7 @@ class StateWorker:
             except Exception:
                 try:p.terminate();p.wait(timeout=1)
                 except Exception:pass
-    def query(self):
+    def query(self, command="state"):
         try:
             if self.process is None or self.process.poll() is not None:
                 self.close()
@@ -81,9 +103,9 @@ class StateWorker:
                 def reader():
                     for line in p.stdout:q.put(line.strip())
                 threading.Thread(target=reader,daemon=True).start()
-            self.process.stdin.write("state\n");self.process.stdin.flush()
+            self.process.stdin.write(command+"\n");self.process.stdin.flush()
             result=self.responses.get(timeout=6)
-            return result if result in ("active","ready","missing","unknown") else "unknown"
+            return result if result in ("active","ready","missing","unknown","confirmed","pending","unavailable") else "unknown"
         except Exception:
             self.close();return "unknown"
 
@@ -189,15 +211,155 @@ def start_official_app(stopped=lambda: False):
 
 
 def invoke():
-    return subprocess.run(["powershell.exe","-NoLogo","-NoProfile","-STA","-File",str(ROOT/"CallButton.ps1"),"-Mode","BackgroundInvoke"], cwd=ROOT, creationflags=CREATE_NO_WINDOW, timeout=15, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL).returncode == 0
+    return subprocess.run(["powershell.exe","-NoLogo","-NoProfile","-STA","-ExecutionPolicy","Bypass","-File",str(ROOT/"CallButton.ps1"),"-Mode","BackgroundInvoke"], cwd=ROOT, creationflags=CREATE_NO_WINDOW, timeout=15, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL).returncode == 0
 
-def listen(model, device, stopped, state=get_call_state, phrase=None):
+VOICE_COMMANDS = {
+    "ru": ("дот выключи микрофон", "дот включи микрофон"),
+    "en": ("dot microphone off", "dot microphone on"),
+    "ja": ("ドット マイクをミュート", "ドット マイクをオン"),
+}
+
+def voice_enabled():
+    try:
+        return (ROOT / "voice-mic.txt").read_text(encoding="utf-8-sig").splitlines()[0].strip() != "0"
+    except (OSError, UnicodeError, IndexError):
+        return True
+
+def voice_phrases(phrase):
+    lang=phrase_language(phrase) or "en"
+    try:
+        lines=(ROOT/"voice-mic.txt").read_text(encoding="utf-8-sig").splitlines()
+        if len(lines)==3:
+            commands=tuple(normalize_phrase(x) for x in lines[1:])
+            if all(phrase_language(x)==lang for x in commands) and not matches(commands[0], commands[1]):
+                return commands
+    except (OSError,UnicodeError):
+        pass
+    return VOICE_COMMANDS[lang]
+
+def voice_recognizer(model, rate, phrases):
+    import vosk
+    grammar = []
+    for phrase in phrases:
+        if phrase_language(phrase) == "ja":
+            words = japanese_tokens(model, phrase)
+            if not words:
+                return vosk.KaldiRecognizer(model, rate)
+            grammar.append(" ".join(words))
+        else:
+            if any(model.vosk_model_find_word(word)<0 for word in phrase.split()):
+                return vosk.KaldiRecognizer(model, rate)
+            grammar.append(phrase)
+    return vosk.KaldiRecognizer(model, rate, json.dumps(grammar + ["[unk]"], ensure_ascii=False))
+
+def voice_target(text, phrases):
+    if matches(text, phrases[0]): return True
+    if matches(text, phrases[1]): return False
+    return None
+
+def hidden_response(command):
+    try:
+        result = subprocess.run([str(ROOT/"HiddenCallControl.exe"),command],cwd=ROOT,creationflags=CREATE_NO_WINDOW,stdout=subprocess.PIPE,stderr=subprocess.DEVNULL,text=True,timeout=14)
+        return result.stdout.strip()
+    except Exception:
+        return ""
+
+def apply_voice_mic(muted):
+    command = "mute1" if muted else "mute0"
+    result = state_worker.query(command)
+    if result == "confirmed": return True
+    # Only fallback if direct access explicitly rejected the operation before toggling.
+    if result == "unavailable":
+        result = hidden_response(command)
+        target = "1" if muted else "0"
+        if result == "ACCEPTED mute "+target: return True
+        if result == "PENDING mute "+target:
+            return hidden_response("status-active") == "ACTIVE mute "+target
+    return False
+
+def voice_volume():
+    try:
+        return max(0,min(100,int((ROOT/"voice-volume.txt").read_text(encoding="utf-8-sig").strip())))
+    except (OSError,UnicodeError,ValueError):
+        return 35
+
+def feedback_wave(muted,success,volume):
+    import io, math, struct, wave
+    rate=24000
+    pcm=bytearray()
+    frequencies=(480,350) if muted else (350,480)
+    if not success: frequencies=(245,)
+    for idx,hz in enumerate(frequencies):
+        duration=.095 if success else .135
+        n=int(rate*duration)
+        for i in range(n):
+            t=i/rate
+            envelope=min(1,t/.017,max(0,(duration-t)/.045))
+            value=(math.sin(2*math.pi*hz*t)+.08*math.sin(4*math.pi*hz*t))*envelope*.14*(volume/100)
+            pcm.extend(struct.pack("<h",int(32767*value)))
+        if idx+1<len(frequencies): pcm.extend(b"\0\0"*int(rate*.025))
+    buffer=io.BytesIO()
+    with wave.open(buffer,"wb") as wav:
+        wav.setnchannels(1);wav.setsampwidth(2);wav.setframerate(rate);wav.writeframes(pcm)
+    return buffer.getvalue()
+
+def voice_feedback(muted, success):
+    import winsound
+    volume=voice_volume()
+    if not volume:return
+    try:winsound.PlaySound(feedback_wave(muted,success,volume),winsound.SND_MEMORY|winsound.SND_NODEFAULT)
+    except RuntimeError:pass
+
+class SpeechProbe:
+    # A viewer explicitly opens a Windows memory map. Nothing is written to disk.
+    def __init__(self):
+        self.map=None;self.next_check=0;self.seq=0;self.heard="";self.decision=""
+    def active(self):
+        if time.monotonic()<self.next_check:return self.map is not None
+        self.next_check=time.monotonic()+.4
+        handle=kernel.OpenEventW(0x100000,False,r"Local\DotWake.SpeechDebug.Visible")
+        enabled=False
+        if handle:
+            try:enabled=kernel.WaitForSingleObject(handle,0)==0
+            finally:kernel.CloseHandle(handle)
+        if enabled and self.map is None:
+            try:
+                import mmap
+                self.map=mmap.mmap(-1,8192,tagname=r"Local\DotWake.SpeechDebug.Data")
+            except OSError:pass
+        elif not enabled and self.map is not None:
+            self.map.close();self.map=None;self.heard=self.decision=""
+        return self.map is not None
+    def send(self,mode,device="",data=None,partial="",heard=None,decision=None):
+        if not self.active():return
+        if heard is not None:self.heard=heard
+        if decision is not None:self.decision=decision
+        if mode=="paused":self.heard=self.decision=""
+        try:
+            import struct
+            from array import array
+            peak=max((abs(i) for i in array("h",data)),default=0) if data else 0
+            value=json.dumps({"mode":mode,"device":str(device),"partial":partial[:500],"heard":self.heard[:500],"decision":self.decision,"level":round(100*peak/32768),"time":time.time()},ensure_ascii=False).encode("utf-8")
+            self.seq=(self.seq+2)&0x7ffffffe or 2
+            struct.pack_into("<i",self.map,0,self.seq-1)
+            struct.pack_into("<i",self.map,4,len(value));self.map[8:8+len(value)]=value
+            struct.pack_into("<i",self.map,0,self.seq)
+        except (OSError,ValueError):pass
+    def close(self):
+        if self.map is not None:self.map.close();self.map=None
+        self.heard=self.decision=""
+
+speech_probe=SpeechProbe()
+atexit.register(speech_probe.close)
+
+def listen(model, device, stopped, state=get_call_state, phrase=None, during_call=False):
     import vosk
     import sounddevice as sd
     info = sd.query_devices(device, "input")
     rate = int(info["default_samplerate"])
     phrase = phrase or get_phrase()
-    recognizer = vosk.KaldiRecognizer(model, rate, json.dumps([phrase,"[unk]"],ensure_ascii=False))
+    phrases = voice_phrases(phrase) if during_call else None
+    recognizer = voice_recognizer(model, rate, phrases) if during_call else make_recognizer(model, rate, phrase)
     chunks = queue.Queue(maxsize=8)
     def callback(indata, frames, time_info, status):
         if not status:
@@ -206,19 +368,39 @@ def listen(model, device, stopped, state=get_call_state, phrase=None):
     note("Ожидание фразы. Микрофон: " + str(info["name"]) + ". Аудио не сохраняется.")
     next_check = time.monotonic() + 1.5
     with sd.RawInputStream(samplerate=rate, blocksize=max(4000,rate//5),device=device,channels=1,dtype="int16",callback=callback):
+        tray_state("call" if during_call else "listening")
         while not stopped():
             if time.monotonic() >= next_check:
                 if get_phrase() != phrase: return "settings-changed"
                 current=state()
-                if current in ("active","unknown"):
+                if during_call:
+                    if current in ("ready","missing") or not voice_enabled() or voice_phrases(phrase)!=phrases: return "suspend"
+                elif current in ("active","unknown"):
                     return "suspend"
                 next_check=time.monotonic()+1.5
             try: data=chunks.get(timeout=0.25)
             except queue.Empty: continue
             if recognizer.AcceptWaveform(data):
                 result=json.loads(recognizer.Result()).get("text","")
-                if matches(result, phrase):
+                if result:speech_probe.send("call" if during_call else "wake",info["name"],data,heard=result,decision="ignored")
+                if during_call:
+                    target = voice_target(result, phrases)
+                    if target is not None:
+                        speech_probe.send("call",info["name"],data,heard=result,decision="pending")
+                        success = apply_voice_mic(target)
+                        voice_feedback(target, success)
+                        speech_probe.send("call",info["name"],data,heard=result,decision=("mute" if target else "unmute") if success else "failed")
+                        note("Voice microphone command: "+("confirmed" if success else "not confirmed"))
+                        while True:
+                            try: chunks.get_nowait()
+                            except queue.Empty: break
+                        recognizer.Reset()
+                elif matches(result, phrase):
+                    speech_probe.send("wake",info["name"],data,heard=result,decision="wake")
                     return "wake"
+            elif speech_probe.active():
+                partial=json.loads(recognizer.PartialResult()).get("partial","")
+                speech_probe.send("call" if during_call else "wake",info["name"],data,partial=partial)
     return "stop"
 
 def loop(stopped, device=None):
@@ -228,21 +410,29 @@ def loop(stopped, device=None):
     vosk.SetLogLevel(-1)
     model=None; loaded_path=None
     panel=None
+    known_call=False
     note("Голосовой помощник запущен. Ctrl+C или StopWake.cmd — остановить.")
     while not stopped():
         s=get_call_state()
-        if s not in ("ready","missing"):
-            note("Звонок активен или не подтверждена готовность. Микрофон помощника отключён.")
-            s=wait_for(lambda x:x in ("ready","missing"),get_call_state,stopped,interval=1.2)
-            if s is None: break
+        if s in ("ready","missing"): known_call=False
+        elif s=="active": known_call=True
+        during_call=known_call and s in ("active","unknown")
+        if s not in ("ready","missing") and (not during_call or not voice_enabled()):
+            tray_state("call" if known_call else "paused")
+            speech_probe.send("paused")
+            time.sleep(1.2)
+            continue
         try:
             phrase=get_phrase()
             target_path=model_path(phrase)
             if loaded_path!=target_path:
                 model=None; loaded_path=None
+                tray_state("starting")
                 model=vosk.Model(str(target_path)); loaded_path=target_path
-            result=listen(model,device,stopped,phrase=phrase)
+            result=listen(model,device,stopped,phrase=phrase,during_call=during_call)
         except Exception as exc:
+            tray_state("error")
+            speech_probe.send("paused")
             note("Микрофон недоступен: "+type(exc).__name__+". Повтор через 5 сек.")
             for _ in range(10):
                 if stopped():break
@@ -250,6 +440,7 @@ def loop(stopped, device=None):
             continue
         if result=="stop": break
         if result!="wake": continue
+        tray_state("connecting")
         note("Фраза распознана. Микрофон освобождён.")
         try:
             s=get_call_state()
@@ -265,8 +456,9 @@ def loop(stopped, device=None):
                     except Exception: pass
                     s=wait_for(lambda value:value in ("ready","active"),get_call_state,stopped,12)
                     if s=="active":
+                        tray_state("call")
                         if panel is None or panel.poll() is not None:panel=subprocess.Popen([str(PANEL),"--initiated"],cwd=ROOT,creationflags=CREATE_NO_WINDOW)
-                        wait_for(lambda value:value in ("ready","missing"),get_call_state,stopped,interval=1.2)
+                        known_call=True
                         continue
                     if s!="ready":note("Parked window not ready; no duplicate call.");continue
                 elif parked!="NO WINDOW":
@@ -304,10 +496,10 @@ def loop(stopped, device=None):
                 s=wait_for(lambda value:value in ("active","missing"),get_call_state,stopped,interval=1.2)
                 if stopped():break
                 if s=="missing":continue
-            note("Звонок подтверждён, прослушивание отключено.")
-            # Confirm the call ended through the genuine button state, not panel visibility.
-            wait_for(lambda value:value in ("ready","missing"),get_call_state,stopped,interval=1.2)
-            if not stopped(): note("Звонок завершён. Возобновляю ожидание фразы.")
+            tray_state("call")
+            note("Звонок подтверждён; голосовое управление микрофоном доступно локально.")
+            known_call=True
+            # Return to the local command listener once the genuine call is confirmed.
         except Exception as exc:
             note("Не удалось выполнить вызов: "+type(exc).__name__+". Повторного нажатия не будет.")
             time.sleep(2)
@@ -324,10 +516,19 @@ def self_test():
     import vosk
     vosk.SetLogLevel(-1)
     assert valid_phrase("hey dot") and valid_phrase("привет дот") and not valid_phrase("hey дот")
-    assert model_path("hey dot") != model_path("привет дот")
-    for phrase in ("hey dot","привет дот",get_phrase()):
+    assert valid_phrase("ねえ、ドット") and valid_phrase("こんにちは") and not valid_phrase("hey ドット")
+    assert matches("ねえ ドット", "ねえ、ドット") and not matches("ねえ ドット です", "ねえドット")
+    assert not matches("ねえ [unk] ドット", "ねえドット")
+    assert len({model_path("hey dot"), model_path("привет дот"), model_path("ねえドット")}) == 3
+    for phrase in dict.fromkeys(("hey dot","привет дот","ねえドット",get_phrase())):
         model=vosk.Model(str(model_path(phrase)))
-        vosk.KaldiRecognizer(model,16000,json.dumps([phrase,"[unk]"],ensure_ascii=False))
+        make_recognizer(model,16000,phrase)
+        commands=voice_phrases(phrase)
+        voice_recognizer(model,16000,commands)
+        assert voice_target(commands[0],commands) is True
+        assert voice_target(commands[1],commands) is False
+        assert voice_target(commands[0]+" [unk]",commands) is None
+        if phrase == "ねえドット": assert japanese_tokens(model, phrase) == ["ねえ","ドット"]
         del model
     print("OK: грамматика и логика ожидания/звонка. Микрофон не открыт, вызов не запускается.")
 
@@ -354,9 +555,12 @@ def main():
         print("Голосовой помощник уже запущен.");return 1
     stop=kernel.CreateEventW(None,True,False,STOP_EVENT)
     if not stop:kernel.CloseHandle(h);raise ctypes.WinError(ctypes.get_last_error())
+    tray_state("starting")
+    start_tray()
     try: loop(lambda:kernel.WaitForSingleObject(stop,0)==0,args.device)
     except KeyboardInterrupt: note("Голосовой помощник остановлен.")
     finally:
+        tray_state("stopped")
         kernel.CloseHandle(stop);kernel.CloseHandle(h)
     return 0
 

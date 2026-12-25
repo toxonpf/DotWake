@@ -24,9 +24,9 @@ Say a phrase such as **“Hey, Dot”** to start a call in the official ChatGPT 
   </table>
 </div>
 
-- **A phrase of your choice.** Customize the display name and English or Russian wake phrase without editing code.
+- **A phrase of your choice.** Customize the display name and English, Russian or Japanese wake phrase without editing code.
 - **Controls at hand.** Timer, mute, hang up, keep-on-top and window recovery.
-- **Local by design.** Vosk recognizes the wake phrase on your computer; the listener releases the microphone during a call.
+- **Local by design.** Vosk recognizes commands entirely on your computer. During a call, optional voice microphone control keeps local recognition running; disable it in Settings to release DotWake’s microphone input. Both microphone phrases can be changed in setup or panel Settings. Say “Dot, microphone off” or “Dot, microphone on” (Russian: “Дот, выключи микрофон” / “Дот, включи микрофон”; Japanese: “ドット、マイクをミュート” / “ドット、マイクをオン”). A descending tone confirms mute and an ascending tone confirms unmute. A single low tone means the change could not be confirmed.
 
 ## Installation
 
@@ -34,12 +34,12 @@ Say a phrase such as **“Hey, Dot”** to start a call in the official ChatGPT 
   <img src="docs/installer.png" alt="DotWake installer with English and Russian language selection" width="720">
 </div>
 
-Windows x64 and the official ChatGPT app with access to Dot calls are required. The offline installer bundles a private Python 3.12 x64 runtime, both speech models and all Python dependencies. No system Python, internet download or administrator access is needed for DotWake setup.
+Windows x64 and the official ChatGPT app with access to Dot calls are required. The offline installer bundles a private Python 3.12 x64 runtime, all three speech models and all Python dependencies. No system Python, internet download or administrator access is needed for DotWake setup.
 
 1. Download `DotWake-Setup.exe` from [Releases](https://github.com/toxonpf/DotWake/releases) when available, or [build it locally](#build-from-source).
-2. Choose English or Russian, the installation folder, your display name and an English or Russian wake phrase. Optionally enable startup after calibration.
+2. Choose English or Russian, the installation folder, your display name and an English, Russian or Japanese wake phrase. Optionally enable startup after calibration.
 3. Wait for setup to complete. It installs the bundled dependencies and speech models without downloading them. An interrupted setup can be repaired by selecting the same installation folder.
-4. Open the desired Dot chat without an active call. Select **Calibrate** and follow the instruction to hover over the start-call button.
+4. Open the desired Dot chat without an active call. Select **Calibrate**. Start the countdown, switch back to the Dot chat, hover over its start-call button without clicking, then confirm the detected button in the same setup window.
 5. In the Windows Start menu, open **DotWake → Start listener**. Now say your phrase.
 
 > [!NOTE]
@@ -77,7 +77,15 @@ The wake recognizer processes samples in memory without storing or uploading the
 - A fully closed ChatGPT window may not expose the call's controls. **Open and minimize** can recover access, but the window may briefly appear.
 - The native Dot's internal activity is not exposed reliably. The independent graphical companion in this repository is not a mirror of the ChatGPT avatar.
 - Access to Dot calls depends on your ChatGPT account and app. DotWake neither grants access nor replaces the official client.
-- Wake recognition and the installer support English and Russian; the model follows the configured phrase.
+- The installer interface supports English and Russian. Wake recognition supports English, Russian and Japanese; the model follows the configured phrase (for example, **ねえ、ドット**).
+
+## System tray
+
+While the listener is running, its tray icon shows the current status. Right-click for Settings, calibration, the panel or Quit DotWake. You can hide the tray icon in Settings; use the Start menu to restore it. Quit closes only DotWake, not ChatGPT.
+
+## Uninstall
+
+Open Windows Settings → Apps → Installed apps → DotWake → Uninstall. You can keep your wake phrase, name and calibration. The ChatGPT app is not removed.
 
 ## Build from source
 
@@ -89,7 +97,7 @@ cd DotWake
 powershell -NoProfile -File .\scripts\BuildInstaller.ps1
 ```
 
-Output: `dist/DotWake-Setup.exe`. On the first build, the script prepares the public English and Russian Vosk models, Python wheels and the official embeddable runtime; later builds reuse cached downloads.
+Output: `dist/DotWake-Setup.exe`. On the first build, the script prepares the public English, Russian and Japanese Vosk models, Python wheels and the official embeddable runtime; later builds reuse cached downloads.
 
 | Path | Purpose |
 | :--- | :--- |
@@ -110,3 +118,9 @@ Output: `dist/DotWake-Setup.exe`. On the first build, the script prepares the pu
 <div align="center">
   <sub>DotWake is an independent project, not an official OpenAI product. No proprietary ChatGPT graphics, user settings, voice recordings, logs or calibration data are included. See <a href="THIRD-PARTY-NOTICES.md">third-party notices</a> for the Vosk model and bundled packages.</sub>
 </div>
+
+## Updates and microphone feedback
+
+In panel or tray Settings, choose **Check for updates**. DotWake checks this repository’s published releases (including beta builds), downloads only the exact installer asset, and verifies its size and SHA-256 against the GitHub release metadata before offering installation. The in-place installer preserves saved preferences, calibration, local appearance and startup. ChatGPT itself is never terminated. A missing checksum prevents automatic installation. The feedback-volume slider defaults to 35%; 0% silences microphone confirmation tones without changing Windows volume.
+
+Speech diagnostics in Settings or the tray displays the actual recognizer’s partial and final text, command result, and input level. It is active only while the diagnostic window is open; audio and recognized text are not saved. Turning off voice microphone control hides the two phrase fields and feedback volume.

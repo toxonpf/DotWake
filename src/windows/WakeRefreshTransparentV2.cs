@@ -24,7 +24,7 @@ static class WakeRefreshTransparent{
   }return result;
  }
  static bool Button(UIA.AutomationElement w,params string[] names){try{return w.FindAll(UIA.TreeScope.Descendants,new UIA.AndCondition(new UIA.PropertyCondition(UIA.AutomationElement.ControlTypeProperty,UIA.ControlType.Button),Names(names))).Count==1;}catch{return false;}}
- static bool Controls(IntPtr h){try{var w=UIA.AutomationElement.FromHandle(h);return Button(w,"Завершить звонок","End call")&&Button(w,"Отключить микрофон","Включить микрофон","Mute microphone","Unmute microphone");}catch{return false;}}
+ static bool Controls(IntPtr h){try{var w=UIA.AutomationElement.FromHandle(h);return Button(w,"Завершить звонок","End call")&&Button(w,"Отключить микрофон","Включить микрофон","Выключить микрофон","Включить звук микрофона","Mute microphone","Unmute microphone","Mute mic","Unmute mic");}catch{return false;}}
  static bool Ready(IntPtr h){
   try{
    var w=UIA.AutomationElement.FromHandle(h);
@@ -32,7 +32,7 @@ static class WakeRefreshTransparent{
    var list=w.FindAll(UIA.TreeScope.Descendants,new UIA.AndCondition(new UIA.PropertyCondition(UIA.AutomationElement.ControlTypeProperty,UIA.ControlType.Button),Names("Начать звонок","Start call")));
    if(list.Count!=1||!list[0].Current.IsEnabled)return false;
    object pattern;if(list[0].TryGetCurrentPattern(UIA.TogglePattern.Pattern,out pattern))return ((UIA.TogglePattern)pattern).Current.ToggleState==UIA.ToggleState.Off;
-   return false;
+   return list[0].TryGetCurrentPattern(UIA.InvokePattern.Pattern,out pattern);
   }catch{return false;}
  }
  static bool Desired(IntPtr h,bool ending){return ending?Ready(h):Controls(h);}

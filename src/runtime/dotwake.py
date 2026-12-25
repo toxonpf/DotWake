@@ -6,21 +6,67 @@ import re
 import subprocess
 import sys
 import time
+import unicodedata
 
 ROOT = pathlib.Path(__file__).resolve().parent
 PHRASE = 'hey dot'
-MODELS = {'en': 'vosk-model-small-en-us-0.15', 'ru': 'vosk-model-small-ru-0.22'}
+MODELS = {'en': 'vosk-model-small-en-us-0.15', 'ru': 'vosk-model-small-ru-0.22', 'ja': 'vosk-model-small-ja-0.22'}
+JAPANESE = r'[ぁ-ゖ゙-ゟァ-ヺー-ヿ㐀-䶿一-鿿々〆]'
+
+
+def normalize_phrase(phrase):
+    return ' '.join(unicodedata.normalize('NFKC', phrase).casefold().replace(',', ' ').replace('、', ' ').split())
+
+
+def phrase_language(phrase):
+    value = normalize_phrase(phrase)
+    if len(phrase) > 100 or len(value) > 100:
+        return None
+    if re.fullmatch(r'[a-z]+(?: [a-z]+){0,9}', value):
+        return 'en'
+    if re.fullmatch(r'[а-яё]+(?: [а-яё]+){0,9}', value):
+        return 'ru'
+    if re.fullmatch(JAPANESE + r'+(?: ' + JAPANESE + r'+){0,9}', value):
+        return 'ja'
+    return None
+
 
 def valid_phrase(phrase):
-    return len(phrase) <= 100 and bool(re.fullmatch(r'(?:[a-z]+(?: [a-z]+){0,9}|[а-яё]+(?: [а-яё]+){0,9})', phrase))
+    return phrase_language(phrase) is not None
+
 
 def model_path(phrase):
-    return ROOT / MODELS['en' if re.fullmatch(r'[a-z ]+', phrase) else 'ru']
+    return ROOT / MODELS[phrase_language(phrase) or 'en']
+
+
+def japanese_tokens(model, phrase):
+    # Japanese does not delimit its words with spaces. Use the model's own vocabulary
+    # to segment the full phrase rather than feed it an unknown compound token.
+    value = ''.join(normalize_phrase(phrase).split())
+    suffix = {len(value): []}
+    for start in range(len(value) - 1, -1, -1):
+        for end in range(len(value), start, -1):
+            if end in suffix and model.vosk_model_find_word(value[start:end]) >= 0:
+                suffix[start] = [value[start:end]] + suffix[end]
+                break
+    return suffix.get(0)
+
+
+def make_recognizer(model, rate, phrase):
+    import vosk
+    if phrase_language(phrase) == 'ja':
+        tokens = japanese_tokens(model, phrase)
+        if not tokens:
+            # A custom word outside the grammar vocabulary cannot be added by Vosk.
+            # Use the model's full recognizer, still requiring an exact phrase match.
+            return vosk.KaldiRecognizer(model, rate)
+        phrase = ' '.join(tokens)
+    return vosk.KaldiRecognizer(model, rate, json.dumps([phrase, '[unk]'], ensure_ascii=False))
 def get_phrase():
     try:
         lines = (ROOT / 'settings.txt').read_text(encoding='utf-8-sig').splitlines()
         if len(lines) == 3:
-            phrase = ' '.join(lines[2].casefold().replace(',', ' ').split())
+            phrase = normalize_phrase(lines[2])
             if valid_phrase(phrase):
                 return phrase
     except (OSError, UnicodeError):
@@ -28,7 +74,11 @@ def get_phrase():
     return PHRASE
 
 def matches(text, phrase=None):
-    return ' '.join(text.casefold().split()) == (get_phrase() if phrase is None else phrase)
+    phrase = get_phrase() if phrase is None else normalize_phrase(phrase)
+    heard = normalize_phrase(text)
+    if phrase_language(phrase) == 'ja':
+        return ''.join(heard.split()) == ''.join(phrase.split())
+    return heard == phrase
 
 def main():
     ap = argparse.ArgumentParser(description='DotWake: локальный голосовой триггер')
@@ -46,7 +96,7 @@ def main():
     phrase = get_phrase()
     model = vosk.Model(str(model_path(phrase)))
     if args.self_test:
-        recognizer = vosk.KaldiRecognizer(model, 16000, json.dumps([phrase, '[unk]'], ensure_ascii=False))
+        recognizer = make_recognizer(model, 16000, phrase)
         print('OK: модель загружена, грамматика и проверки прошли. Микрофон не использован.')
         return 0
     if not args.test and not (ROOT / 'call-button.json').exists():
@@ -54,7 +104,7 @@ def main():
         return 2
     info = sd.query_devices(args.device, 'input')
     rate = int(info['default_samplerate'])
-    recognizer = vosk.KaldiRecognizer(model, rate, json.dumps([phrase, '[unk]'], ensure_ascii=False))
+    recognizer = make_recognizer(model, rate, phrase)
     chunks = queue.Queue(maxsize=16)
     def callback(indata, frames, time, status):
         if not status:
@@ -76,7 +126,7 @@ def main():
     if args.test:
         print('Тест закончен, звонок не запущен.')
         return 0
-    code = subprocess.run(['powershell.exe','-NoLogo','-NoProfile','-STA','-File',str(ROOT/'CallButton.ps1'),'-Mode','BackgroundInvoke' if args.background else 'Invoke'], cwd=ROOT).returncode
+    code = subprocess.run(['powershell.exe','-NoLogo','-NoProfile','-STA','-ExecutionPolicy','Bypass','-File',str(ROOT/'CallButton.ps1'),'-Mode','BackgroundInvoke' if args.background else 'Invoke'], cwd=ROOT).returncode
     if code == 0 and args.panel:
         subprocess.Popen([str(ROOT / 'CallPanelV39.exe'), '--initiated', '--started-ms', str(time.time_ns()//1000000)], cwd=ROOT)
         if args.background:

@@ -22,3 +22,14 @@ preview-*.png
 *.pem
 dist/
 autostart-requested
+
+# Local preferences and listener state
+voice-mic.txt
+voice-volume.txt
+tray-visible.txt
+tray-status.txt
+.dotwake-install
+.update-backup-*/
+.venv-backup-*/
+.venv-stage-*/
+.venv-failed-*/

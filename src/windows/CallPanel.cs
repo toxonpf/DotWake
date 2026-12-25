@@ -9,6 +9,8 @@ using UIA = System.Windows.Automation;
 internal static class Program {
     [STAThread]
     static void Main(string[] args) {
+        if(args.Length==1&&args[0]=="--debug"){Application.EnableVisualStyles();Application.SetCompatibleTextRenderingDefault(false);SpeechDebugWindow.Run();return;}
+        if(args.Length==1&&args[0]=="--test-update"){UpdateClient.Test();return;}if(args.Length==1&&args[0]=="--test-debug"){SpeechDebugWindow.Test();WakeSettings.TestVisibility();return;}
         if(args.Length==1&&args[0]=="--activity-self-test"){CallPanel.TestActivitySignals();WakeSettings.Test();return;} if(args.Length==1&&args[0]=="--render-settings-preview"){Application.EnableVisualStyles();Application.SetCompatibleTextRenderingDefault(false);WakeSettings.Render();return;} if(args.Length==1&&args[0]=="--settings"){try{using(var signal=EventWaitHandle.OpenExisting(@"Local\DotWake.OpenSettings")){signal.Set();return;}}catch(WaitHandleCannotBeOpenedException){}Application.EnableVisualStyles();Application.SetCompatibleTextRenderingDefault(false);WakeSettings.Edit(null);return;}
         bool preview = args.Length == 1 && args[0] == "--preview";
         bool initiated=Array.IndexOf(args,"--initiated")>=0;
@@ -177,11 +179,12 @@ internal sealed class CallPanel : Form {
     }
     Stopwatch elapsed; TimeSpan elapsedOffset=TimeSpan.Zero; bool originalTimerSynced;
     bool busy, polling, queuedReconnect, confirmed, audioConfirmed, muted, hangupPending; bool? queuedControl; DateTime hangupSince; bool? pendingAction, expectedMute; DateTime expectedSince; Process worker; bool workerReady, controlsNeedRecovery; int initialHiddenAttempts; DateTime nextInitialHidden; int workerHwnd, workerPid; DateTime pendingUntil;
-    int missing;
+    int missing; string lastStateDiagnostic;
     Point dragStart;
     Point windowStart;
     bool dragging;
-    static readonly string[] MicNames = {"Отключить микрофон","Включить микрофон","Выключить микрофон","Mute microphone","Unmute microphone"};
+    static readonly string[] MicNames = {"Отключить микрофон","Включить микрофон","Выключить микрофон","Включить звук микрофона","Mute microphone","Unmute microphone","Mute mic","Unmute mic"};
+    static bool NamedMuted(string name){return name=="Включить микрофон"||name=="Включить звук микрофона"||name=="Unmute microphone"||name=="Unmute mic";}
     static readonly string[] EndNames = {"Завершить звонок","End call"};
     static readonly string[] StartNames = {"Начать звонок","Start call"};
     sealed class State {
@@ -274,6 +277,7 @@ internal sealed class CallPanel : Form {
         Opacity=0;ShowInTaskbar=false;StartPosition=FormStartPosition.Manual;Location=new Point(-30000,-30000);Show();Application.DoEvents();
         ToggleDrawer(true);WaitAnimation();ShowInlineSettings();WaitAnimation();
         if(!settingsOpen||settingsPanel==null||!settingsPanel.Visible||Height<settingsPanel.Bottom)throw new InvalidOperationException("Inline settings did not expand.");
+        settingsPanel.SetVoiceForTest(false);WaitAnimation();if(ClientSize.Height!=settingsPanel.Bottom+8)throw new InvalidOperationException("Voice options did not collapse panel");settingsPanel.SetVoiceForTest(true);WaitAnimation();if(ClientSize.Height!=settingsPanel.Bottom+8)throw new InvalidOperationException("Voice options did not expand panel");
         ReturnToMenu();WaitAnimation();if(settingsOpen||settingsPanel.Visible||!drawerOpen||ClientSize.Height!=drawerHeight)throw new InvalidOperationException("Inline settings did not return to menu.");
         ToggleDrawer(false);WaitAnimation();if(drawerOpen||ClientSize.Height!=drawerBase)throw new InvalidOperationException("Drawer did not collapse.");
     }
@@ -442,7 +446,8 @@ internal sealed class CallPanel : Form {
         if(settingsOpen)return;
         if(settingsPanel!=null){Controls.Remove(settingsPanel);settingsPanel.Dispose();}
         settingsPanel=new WakeSettings.InlineSettings(WakeSettings.Read());
-        settingsPanel.Bounds=new Rectangle(13,drawerBase+8,ClientSize.Width-26,286);Controls.Add(settingsPanel);settingsPanel.BringToFront();settingsPanel.Hide();
+        settingsPanel.Bounds=new Rectangle(13,drawerBase+8,ClientSize.Width-26,settingsPanel.Height);Controls.Add(settingsPanel);settingsPanel.BringToFront();settingsPanel.Hide();
+        settingsPanel.SizeChanged+=delegate{if(settingsOpen)AnimateDrawerTo(settingsPanel.Bottom+8,true);};
         settingsPanel.Back+=delegate{ReturnToMenu();};
         settingsPanel.Saved+=delegate{settings=WakeSettings.Read();title.Text=DisplayName;ReturnToMenu();};
         settingsOpen=true;drawerOpen=true;
@@ -691,11 +696,19 @@ internal sealed class CallPanel : Form {
         if(!result.Active){result.Start=Unique(target,StartNames);result.StartReady=result.Start!=null && result.Start.Current.IsEnabled;return result;}
         result.Mic=Unique(target,MicNames);
         object p;
-        if(result.Mic!=null && result.Mic.TryGetCurrentPattern(UIA.TogglePattern.Pattern,out p)) {
-            result.Muted=((UIA.TogglePattern)p).Current.ToggleState==UIA.ToggleState.On;
-            result.MicReady=result.Mic.Current.IsEnabled;
+        if(result.Mic!=null && result.Mic.Current.IsEnabled) {
+            if(result.Mic.TryGetCurrentPattern(UIA.TogglePattern.Pattern,out p)) {
+                var value=((UIA.TogglePattern)p).Current.ToggleState;
+                result.MicReady=value!=UIA.ToggleState.Indeterminate;
+                result.Muted=value==UIA.ToggleState.On;
+            }else{
+                // Some Chromium builds expose a named action (Invoke/Legacy) instead of Toggle.
+                result.MicReady=true;
+                result.Muted=NamedMuted(result.Mic.Current.Name);
+            }
         }
-        result.EndReady=Supports(result.End,UIA.InvokePattern.Pattern);
+        // The Python worker independently verifies an actual Invoke/Legacy action before dispatch.
+        result.EndReady=result.End!=null && result.End.Current.IsEnabled;
         // Inspect only the call card for a duration label, if the native UI exposes one.
         if(result.End!=null)try{
             var card=UIA.TreeWalker.RawViewWalker.GetParent(result.End);
@@ -728,8 +741,14 @@ internal sealed class CallPanel : Form {
         audioConfirmed=true;if(elapsed==null)elapsed=Stopwatch.StartNew();clock.Text=Format(elapsedOffset+elapsed.Elapsed);
         try{System.IO.File.AppendAllText(System.IO.Path.Combine(AppDomain.CurrentDomain.BaseDirectory,"diagnostics","audio-call-state.log"),DateTime.Now.ToString("s")+" ChatGPT capture+render active; timer started"+Environment.NewLine);}catch{}
     }
+    void LogState(State state) {
+        var summary=state==null?"unavailable":String.Format("available={0} active={1} mic={2} end={3} start={4} worker={5}",state.Available,state.Active,state.MicReady,state.EndReady,state.StartReady,workerReady);
+        if(summary==lastStateDiagnostic)return;lastStateDiagnostic=summary;
+        try{var dir=System.IO.Path.Combine(AppDomain.CurrentDomain.BaseDirectory,"diagnostics");System.IO.Directory.CreateDirectory(dir);System.IO.File.AppendAllText(System.IO.Path.Combine(dir,"panel-call-state.log"),DateTime.Now.ToString("s")+" "+summary+Environment.NewLine);}catch{}
+    }
     void Apply(State state) {
         if(IsDisposed)return;
+        LogState(state);
         if(!controlsRevealed&&initiated&&initialHiddenAttempts==0&&(state==null||!state.Available||!state.Active||!state.MicReady||!state.EndReady)){ProbeInitialHidden();return;}
         if(state==null||!state.Available) {
             if(!confirmed&&initiated&&initialHiddenAttempts<1&&DateTime.UtcNow>=nextInitialHidden){ProbeInitialHidden();return;}
