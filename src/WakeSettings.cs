@@ -6,7 +6,7 @@ using System.Windows.Forms;
 using System.Text.RegularExpressions;
 
 internal sealed class WakeSettings {
-    public string Name="Dot", Phrase="привет дот"; public bool Automatic;
+    public string Name="Dot", Phrase="hey dot"; public bool Automatic;
     static string PathName {get{return Path.Combine(AppDomain.CurrentDomain.BaseDirectory,"settings.txt");}}
     public static WakeSettings Read(){
         var s=new WakeSettings();try{var lines=File.ReadAllLines(PathName,Encoding.UTF8);
@@ -14,15 +14,15 @@ internal sealed class WakeSettings {
     }
     public static string Normalize(string value){return Regex.Replace(value.Trim().ToLowerInvariant(),@"[\s,]+"," ");}
     public static bool ValidName(string value){return !String.IsNullOrWhiteSpace(value)&&value.Length<=60&&!value.Contains("\r")&&!value.Contains("\n");}
-    public static bool ValidPhrase(string value){return !String.IsNullOrWhiteSpace(value)&&value.Length<=100&&Regex.IsMatch(Normalize(value),@"^[а-яё]+( [а-яё]+){0,9}$",RegexOptions.IgnoreCase);}
+    public static bool ValidPhrase(string value){return !String.IsNullOrWhiteSpace(value)&&value.Length<=100&&Regex.IsMatch(Normalize(value),@"^(?:[a-z]+( [a-z]+){0,9}|[а-яё]+( [а-яё]+){0,9})$",RegexOptions.IgnoreCase);}
     public void Save(){
-        if(!ValidName(Name)||!ValidPhrase(Phrase))throw new ArgumentException("Введите имя и русскую фразу вызова (до 10 слов).");
+        if(!ValidName(Name)||!ValidPhrase(Phrase))throw new ArgumentException("Введите имя и английскую или русскую фразу (до 10 слов).");
         string temp=PathName+"."+Guid.NewGuid().ToString("N")+".tmp";
         File.WriteAllLines(temp,new[]{Automatic?"auto":"manual",Name.Trim(),Normalize(Phrase)},new UTF8Encoding(false));
         try{if(File.Exists(PathName))File.Replace(temp,PathName,null);else File.Move(temp,PathName);}finally{if(File.Exists(temp))File.Delete(temp);}
     }
     public static void Test(){
-        if(!ValidPhrase("Димка, мальчик мой")||Normalize(" ДИМКА,  мальчик мой ")!="димка мальчик мой"||ValidPhrase("hello")||ValidPhrase("1")||ValidName(" "))throw new InvalidOperationException("Settings validation");
+        if(!ValidPhrase("Димка, мальчик мой")||Normalize(" ДИМКА,  мальчик мой ")!="димка мальчик мой"||!ValidPhrase("hey dot")||ValidPhrase("hey дот")||ValidPhrase("1")||ValidName(" "))throw new InvalidOperationException("Settings validation");
     }
     public static bool Edit(IWin32Window owner){
         var s=Read();
@@ -31,7 +31,7 @@ internal sealed class WakeSettings {
             var name=new TextBox{Text=s.Name,Location=new Point(18,80),Width=354,MaxLength=60,BackColor=Color.FromArgb(62,59,59),ForeColor=Color.White,BorderStyle=BorderStyle.FixedSingle};
             var phrase=new TextBox{Text=s.Phrase,Location=new Point(18,151),Width=354,MaxLength=100,BackColor=name.BackColor,ForeColor=Color.White,BorderStyle=BorderStyle.FixedSingle};
             var hint=new Label{Text="Ручное имя используется, если автоподхват недоступен.",Location=new Point(18,49),Size=new Size(354,30),ForeColor=Color.Silver,Font=new Font("Segoe UI",9)};
-            var pl=new Label{Text="Фраза вызова (русский язык)",Location=new Point(18,125),AutoSize=true};
+            var pl=new Label{Text="Фраза вызова / Wake phrase",Location=new Point(18,125),AutoSize=true};
             var note=new Label{Text="Изменения применяются при следующем ожидании фразы.",Location=new Point(18,185),Size=new Size(354,32),ForeColor=Color.Silver,Font=new Font("Segoe UI",9)};
             var ok=new Button{Text="Сохранить",Location=new Point(250,230),Size=new Size(122,30),FlatStyle=FlatStyle.Flat,BackColor=Color.FromArgb(72,85,80),ForeColor=Color.White};
             var cancel=new Button{Text="Отмена",Location=new Point(120,230),Size=new Size(120,30),FlatStyle=FlatStyle.Flat,DialogResult=DialogResult.Cancel};

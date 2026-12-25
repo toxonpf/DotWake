@@ -93,15 +93,16 @@ internal sealed class CallPanel : Form {
         g.DrawImage(transitionAtlas??avatarAtlas,new Rectangle(0,0,64,64),AvatarSource(CurrentAvatarFrame()),GraphicsUnit.Pixel);
     }
     void DrawDefaultAvatar(Graphics g){
-        g.SmoothingMode=SmoothingMode.AntiAlias;
-        var saved=g.Save();g.TranslateTransform(10,9);g.ScaleTransform(.27f,.27f);
-        using(var shape=new GraphicsPath()){
-            shape.AddBezier(1,55,8,0,58,-13,102,0);shape.AddBezier(102,0,144,9,162,49,154,87);shape.AddBezier(154,87,148,125,111,149,65,147);shape.AddBezier(65,147,17,145,-7,107,1,55);shape.CloseFigure();
-            using(var b=new PathGradientBrush(shape)){b.CenterPoint=new PointF(51,39);b.CenterColor=Color.FromArgb(255,253,250);b.SurroundColors=new[]{Color.FromArgb(160,160,158)};g.FillPath(b,shape);}
+        DotWakeArt.Draw(g,new RectangleF(7,8,48,48),0,0,0);
+        int n=Math.Max(0,Math.Min(7,avatarState));if(n!=0){
+          using(var b=new SolidBrush(Color.FromArgb(91,91,91)))g.FillEllipse(b,41,8,16,16);
+          using(var p=new Pen(Color.White,1.5f)){p.StartCap=LineCap.Round;p.EndCap=LineCap.Round;
+            if(n==3){g.DrawEllipse(p,45,11,7,7);g.DrawLine(p,51,17,54,20);}
+            else if(n==4){g.DrawRectangle(p,45,11,8,8);g.DrawLine(p,46,18,53,12);}
+            else if(n==1){g.DrawEllipse(p,47,11,5,7);g.DrawLine(p,48,20,51,20);}
+            else{g.DrawLine(p,45,14,53,14);g.DrawLine(p,45,17,53,17);g.DrawLine(p,45,20,51,20);}
+          }
         }
-        using(var dark=new SolidBrush(Color.FromArgb(33,33,33))){g.FillEllipse(dark,47,59,12,20);g.FillEllipse(dark,87,59,12,20);}
-        int n=Math.Max(0,Math.Min(7,avatarState));if(n!=0){using(var b=new SolidBrush(Color.FromArgb(100,100,100)))g.FillEllipse(b,106,1,42,42);using(var p=new Pen(Color.White,5)){p.StartCap=LineCap.Round;p.EndCap=LineCap.Round;if(n==3){g.DrawEllipse(p,115,9,18,18);g.DrawLine(p,130,24,140,33);}else if(n==4){g.DrawRectangle(p,115,9,24,22);g.DrawLine(p,119,28,136,13);}else if(n==1){g.DrawEllipse(p,120,8,14,18);g.DrawLine(p,124,30,130,30);}else{g.DrawLine(p,117,22,138,22);g.DrawLine(p,117,15,133,15);g.DrawLine(p,117,29,133,29);}}}
-        g.Restore(saved);
     }
     static Bitmap DefaultGlyph(int type){
         var result=new Bitmap(24,24,System.Drawing.Imaging.PixelFormat.Format32bppArgb);

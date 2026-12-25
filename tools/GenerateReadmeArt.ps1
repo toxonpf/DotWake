@@ -1,6 +1,7 @@
 ﻿param([string]$OutputRoot=(Join-Path $PSScriptRoot "..\docs"))
 $ErrorActionPreference="Stop"
 Add-Type -AssemblyName System.Drawing
+
 $ffmpeg=(Get-Command ffmpeg -ErrorAction Stop).Source
 $work=Join-Path ([IO.Path]::GetFullPath((Join-Path $PSScriptRoot "..\dist"))) ("readme-art-"+[Guid]::NewGuid().ToString("N"))
 New-Item -ItemType Directory -Path $work -Force|Out-Null
@@ -10,11 +11,10 @@ function WriteText($g,[string]$text,[float]$x,[float]$y,[float]$size,$color,[str
  $f=[Drawing.Font]::new($font,$size,[Drawing.FontStyle]::Regular,[Drawing.GraphicsUnit]::Pixel);$b=[Drawing.SolidBrush]::new($color);try{$g.DrawString($text,$f,$b,$x,$y)}finally{$f.Dispose();$b.Dispose()}
 }
 function VoicePebble($g,[double]$t){
- $state=$g.Save();$g.TranslateTransform(722,130);$g.RotateTransform([single](3.0*[Math]::Sin(2*[Math]::PI*$t/4)));$g.TranslateTransform(-80,-77)
- $p=[Drawing.Drawing2D.GraphicsPath]::new();$p.AddBezier(7,54,14,0,64,-13,108,0);$p.AddBezier(108,0,150,9,168,49,160,87);$p.AddBezier(160,87,154,125,117,149,71,147);$p.AddBezier(71,147,23,145,-1,107,7,54);$p.CloseFigure()
- $mat=[Drawing.Drawing2D.PathGradientBrush]::new($p);$mat.CenterPoint=[Drawing.PointF]::new(51,39);$mat.CenterColor=(Color 255 253 250);$mat.SurroundColors=@((Color 160 160 158));$g.FillPath($mat,$p)
- $eye=[Drawing.SolidBrush]::new((Color 33 33 33));$blink=[Math]::Exp(-[Math]::Pow(($t-1.6)/0.12,2));$h=[single](20-18*$blink);$g.FillEllipse($eye,53,69-$h/2,12,$h);$g.FillEllipse($eye,93,69-$h/2,12,$h)
- $eye.Dispose();$mat.Dispose();$p.Dispose();$g.Restore($state)
+ $state=$g.Save();$g.TranslateTransform(722,130);$g.RotateTransform([single](2*[Math]::Sin(2*[Math]::PI*$t/4)));$g.TranslateTransform(-87,-80-[single](7*[Math]::Sin(2*[Math]::PI*$t/4)))
+ $p=[Drawing.Drawing2D.GraphicsPath]::new();$p.AddBezier(8,69,0,44,17,22,43,27);$p.AddBezier(43,27,45,6,68,-2,86,12);$p.AddBezier(86,12,105,-2,131,12,132,37);$p.AddBezier(132,37,156,36,173,58,162,82);$p.AddBezier(162,82,174,104,155,130,132,126);$p.AddBezier(132,126,120,150,91,155,74,138);$p.AddBezier(74,138,54,150,26,136,27,111);$p.AddBezier(27,111,5,108,-4,87,8,69);$p.CloseFigure()
+ $mat=[Drawing.Drawing2D.PathGradientBrush]::new($p);$mat.CenterPoint=[Drawing.PointF]::new(71,52);$mat.CenterColor=(Color 255 254 251);$mat.SurroundColors=@((Color 218 218 215));$g.FillPath($mat,$p)
+ $blink=[single][Math]::Exp(-[Math]::Pow(($t-1.6)/0.12,2));$h=[single](19-17*$blink);$ink=[Drawing.SolidBrush]::new((Color 34 34 34));$g.FillEllipse($ink,63,72-$h/2,11,$h);$g.FillEllipse($ink,99,72-$h/2,11,$h);$ink.Dispose();$mat.Dispose();$p.Dispose();$g.Restore($state)
 }
 foreach($lang in "en","ru"){
  $dir=Join-Path $work $lang;New-Item -ItemType Directory -Path $dir|Out-Null
@@ -29,7 +29,7 @@ foreach($lang in "en","ru"){
   $pill=Round 622 224 212 40 20;$brush=[Drawing.SolidBrush]::new((Color 55 55 55));$g.FillPath($brush,$pill);$brush.Dispose();$pill.Dispose()
   $pen=[Drawing.Pen]::new($muted,1.8);$pen.StartCap=[Drawing.Drawing2D.LineCap]::Round;$pen.EndCap=[Drawing.Drawing2D.LineCap]::Round
   foreach($j in 0..4){$h=[float](6+8*[Math]::Abs([Math]::Sin($j*0.84+$t*3)));$g.DrawLine($pen,638+$j*5,244-$h/2,638+$j*5,244+$h/2)};$pen.Dispose()
-  WriteText $g "«Привет, Дот»" 674 232 17 $ink
+  WriteText $g $(if($lang -eq "en"){'Hey, Dot'}else{"«Привет, Дот»"}) 674 232 17 $ink
   $b.Save((Join-Path $dir ("{0:D3}.png" -f $i)),[Drawing.Imaging.ImageFormat]::Png);$g.Dispose();$b.Dispose()
  }
  $out=Join-Path $OutputRoot $(if($lang -eq "en"){"hero.gif"}else{"hero.ru.gif"})

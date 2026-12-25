@@ -8,15 +8,20 @@ import sys
 import time
 
 ROOT = pathlib.Path(__file__).resolve().parent
-PHRASE = 'привет дот'
-MODEL = ROOT / 'vosk-model-small-ru-0.22'
+PHRASE = 'hey dot'
+MODELS = {'en': 'vosk-model-small-en-us-0.15', 'ru': 'vosk-model-small-ru-0.22'}
 
+def valid_phrase(phrase):
+    return len(phrase) <= 100 and bool(re.fullmatch(r'(?:[a-z]+(?: [a-z]+){0,9}|[а-яё]+(?: [а-яё]+){0,9})', phrase))
+
+def model_path(phrase):
+    return ROOT / MODELS['en' if re.fullmatch(r'[a-z ]+', phrase) else 'ru']
 def get_phrase():
     try:
         lines = (ROOT / 'settings.txt').read_text(encoding='utf-8-sig').splitlines()
         if len(lines) == 3:
             phrase = ' '.join(lines[2].casefold().replace(',', ' ').split())
-            if len(phrase) <= 100 and re.fullmatch(r'[а-яё]+(?: [а-яё]+){0,9}', phrase):
+            if valid_phrase(phrase):
                 return phrase
     except (OSError, UnicodeError):
         pass
@@ -35,11 +40,11 @@ def main():
     args = ap.parse_args()
     import vosk
     import sounddevice as sd
-    assert matches('  ПРИВЕТ дот  ', PHRASE)
-    assert not matches('привет', PHRASE)
-    assert not matches('привет дот [unk]', PHRASE)
+    assert matches('  HEY dot  ', PHRASE)
+    assert not matches('hey', PHRASE)
+    assert not matches('hey dot [unk]', PHRASE)
     phrase = get_phrase()
-    model = vosk.Model(str(MODEL))
+    model = vosk.Model(str(model_path(phrase)))
     if args.self_test:
         recognizer = vosk.KaldiRecognizer(model, 16000, json.dumps([phrase, '[unk]'], ensure_ascii=False))
         print('OK: модель загружена, грамматика и проверки прошли. Микрофон не использован.')

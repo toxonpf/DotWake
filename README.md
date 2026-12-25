@@ -12,7 +12,7 @@
 
 ## Your voice. Your Dot.
 
-Say a phrase such as **«Привет, Дот»** to start a call in the official ChatGPT desktop app. DotWake listens for the phrase locally and brings up a floating companion so the main chat can stay in the background.
+Say a phrase such as **“Hey, Dot”** to start a call in the official ChatGPT desktop app. DotWake listens for the phrase locally and brings up a floating companion so the main chat can stay in the background.
 
 <div align="center">
   <table>
@@ -24,7 +24,7 @@ Say a phrase such as **«Привет, Дот»** to start a call in the officia
   </table>
 </div>
 
-- **A phrase of your choice.** Customize the display name and Russian wake phrase without editing code.
+- **A phrase of your choice.** Customize the display name and English or Russian wake phrase without editing code.
 - **Controls at hand.** Timer, mute, hang up, keep-on-top and window recovery.
 - **Local by design.** Vosk recognizes the wake phrase on your computer; the listener releases the microphone during a call.
 
@@ -34,11 +34,11 @@ Say a phrase such as **«Привет, Дот»** to start a call in the officia
   <img src="docs/installer.png" alt="DotWake installer with English and Russian language selection" width="720">
 </div>
 
-The requirements are Windows x64, **Python 3.12 x64**, the official ChatGPT app with a Dot call available, and access to your Dot chat. The offline installer includes the speech model and Python dependencies.
+The requirements are Windows x64, **Python 3.12 x64**, the official ChatGPT app with a Dot call available, and access to your Dot chat. The offline installer includes both speech models and Python dependencies.
 
 1. Download `DotWake-Setup.exe` from [Releases](https://github.com/toxonpf/DotWake/releases) when available, or [build it locally](#build-from-source).
-2. Choose English or Russian, the installation folder, your display name and a Russian wake phrase. Optionally enable startup after calibration.
-3. Wait for setup to complete. It installs the bundled dependencies and speech model without downloading them. An interrupted setup can be repaired by selecting the same installation folder.
+2. Choose English or Russian, the installation folder, your display name and an English or Russian wake phrase. Optionally enable startup after calibration.
+3. Wait for setup to complete. It installs the bundled dependencies and speech models without downloading them. An interrupted setup can be repaired by selecting the same installation folder.
 4. Open the desired Dot chat without an active call. Select **Calibrate** and follow the instruction to hover over the start-call button.
 5. In the Windows Start menu, open **DotWake → Start listener**. Now say your phrase.
 
@@ -75,7 +75,7 @@ The wake recognizer processes samples in memory without storing or uploading the
 - A fully closed ChatGPT window may not expose the call's controls. **Open and minimize** can recover access, but the window may briefly appear.
 - The native Dot's internal activity is not exposed reliably. The independent graphical companion in this repository is not a mirror of the ChatGPT avatar.
 - Access to Dot calls depends on your ChatGPT account and app. DotWake neither grants access nor replaces the official client.
-- This recognizer uses a Russian language model; the installer UI supports English and Russian.
+- Wake recognition and the installer support English and Russian; the model follows the configured phrase.
 
 ## Build from source
 
@@ -87,7 +87,7 @@ cd DotWake
 powershell -NoProfile -File .\BuildInstaller.ps1
 ```
 
-Output: `dist/DotWake-Setup.exe`. On the first build, the script prepares the public Vosk model and Python wheels from their official sources; later builds reuse the offline payload.
+Output: `dist/DotWake-Setup.exe`. On the first build, the script prepares the public English and Russian Vosk models and Python wheels from their official sources; later builds reuse the offline payload.
 
 | Path | Purpose |
 | :--- | :--- |

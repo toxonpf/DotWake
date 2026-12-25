@@ -35,13 +35,15 @@ if(!(Test-Path -LiteralPath $wheelhouse)){throw "Offline dependency bundle is mi
 & ".\.venv\Scripts\python.exe" -m pip install --no-index --find-links $wheelhouse --disable-pip-version-check -r requirements.txt
 if($LASTEXITCODE){throw "Dependency installation failed."}
 Write-Output "STAGE|4"
-$model=Join-Path $Destination "vosk-model-small-ru-0.22"
-$modelComplete=(Test-Path -LiteralPath "$model\am\final.mdl") -and (Test-Path -LiteralPath "$model\graph\HCLr.fst") -and (Test-Path -LiteralPath "$model\graph\Gr.fst")
-if(!$modelComplete){
-    $archive=Join-Path $PSScriptRoot "offline-model.zip"
-    if(!(Test-Path -LiteralPath $archive)){$archive=Join-Path $PSScriptRoot "dist\offline-model.zip"}
-    if(!(Test-Path -LiteralPath $archive)){throw "Offline Vosk model is missing. Rebuild the installer."}
-    Expand-Archive -LiteralPath $archive -DestinationPath $Destination -Force
+foreach($entry in @(@{name="vosk-model-small-ru-0.22";archive="offline-model.zip"},@{name="vosk-model-small-en-us-0.15";archive="offline-model-en.zip"})){
+    $model=Join-Path $Destination $entry.name
+    $modelComplete=(Test-Path -LiteralPath "$model\am\final.mdl") -and (Test-Path -LiteralPath "$model\graph\HCLr.fst") -and (Test-Path -LiteralPath "$model\graph\Gr.fst")
+    if(!$modelComplete){
+        $archive=Join-Path $PSScriptRoot $entry.archive
+        if(!(Test-Path -LiteralPath $archive)){$archive=Join-Path $PSScriptRoot ("dist\"+$entry.archive)}
+        if(!(Test-Path -LiteralPath $archive)){throw "Offline Vosk model missing: $($entry.name)"}
+        Expand-Archive -LiteralPath $archive -DestinationPath $Destination -Force
+    }
 }
 $license=Join-Path $PSScriptRoot "offline-model-license.txt"
 if(!(Test-Path -LiteralPath $license)){$license=Join-Path $PSScriptRoot "dist\offline-model-license.txt"}

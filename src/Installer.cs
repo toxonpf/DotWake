@@ -15,7 +15,7 @@ using System.Runtime.InteropServices;
 static class Installer {
  [STAThread] static int Main(string[] args){
   Application.EnableVisualStyles();Application.SetCompatibleTextRenderingDefault(false);
-  if(args.Length==1&&args[0]=="--verify"){using(var s=Assembly.GetExecutingAssembly().GetManifestResourceStream("DotWake.Payload"))using(var z=new ZipArchive(s,ZipArchiveMode.Read))return z.GetEntry("Install.ps1")!=null&&z.GetEntry("CallPanelV38.exe")!=null&&z.GetEntry("offline-model.zip")!=null&&z.GetEntry("offline-model-license.txt")!=null&&z.GetEntry("wheelhouse/vosk-0.3.45-py3-none-win_amd64.whl")!=null&&z.GetEntry("settings.txt")==null&&z.GetEntry("call-button.json")==null?0:1;}
+  if(args.Length==1&&args[0]=="--verify"){using(var s=Assembly.GetExecutingAssembly().GetManifestResourceStream("DotWake.Payload"))using(var z=new ZipArchive(s,ZipArchiveMode.Read))return z.GetEntry("Install.ps1")!=null&&z.GetEntry("CallPanelV38.exe")!=null&&z.GetEntry("offline-model.zip")!=null&&z.GetEntry("offline-model-en.zip")!=null&&z.GetEntry("offline-model-license.txt")!=null&&z.GetEntry("wheelhouse/vosk-0.3.45-py3-none-win_amd64.whl")!=null&&z.GetEntry("settings.txt")==null&&z.GetEntry("call-button.json")==null?0:1;}
   using(var f=new Wizard(args.Length==1&&(args[0]=="--preview"||args[0]=="--render-motion-test"))){
    if(args.Length==1&&(args[0]=="--render-preview"||args[0]=="--render-preview-ru")){if(args[0]=="--render-preview-ru")f.SetLocale(false);f.RenderPreviews();return 0;}if(args.Length==1&&args[0]=="--render-motion-test"){f.RenderMotionTest();return 0;}
    Application.Run(f);
@@ -31,7 +31,7 @@ sealed class Wizard : Form {
  void DragWindow(object sender,MouseEventArgs e){if(e.Button==MouseButtons.Left){ReleaseCapture();SendMessage(Handle,0xA1,new IntPtr(2),IntPtr.Zero);}}
  int page=0,stage=0;bool installing,success;
  string destination=Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"DotWake");
- string name="Dot",phrase="привет дот";bool startup;
+ string name="Dot",phrase="hey dot";bool startup;
  Label statusLine,stepLine;ProgressStrip progress;TextBox details;
  readonly StringBuilder log=new StringBuilder();
  readonly string[] ruStages={"Подготавливаем файлы","Копируем приложение","Создаём окружение Python","Устанавливаем библиотеки","Распаковываем модель речи","Проверяем распознавание","Создаём ярлыки","Готово"}; readonly string[] enStages={"Preparing files","Copying DotWake","Creating Python environment","Installing dependencies","Unpacking speech model","Testing recognition","Creating shortcuts","Done"}; string[] stages {get{return english?enStages:ruStages;}}
@@ -44,7 +44,7 @@ sealed class Wizard : Form {
   back.Click+=delegate{if(page==1){StoreFields();ShowPage(0);}};
   close.Click+=delegate{if(!installing)Close();};next.Click+=delegate{Advance();};
   FormClosing+=delegate(object sender,FormClosingEventArgs e){if(installing){e.Cancel=true;return;}};
-  windowClose=MakeButton("×",new Rectangle(796,6,34,30),false);windowClose.AccessibleName=T("Закрыть мастер","Close setup");windowClose.FlatAppearance.BorderSize=0;windowClose.BackColor=Bg;windowClose.Click+=delegate{if(!installing)Close();};Controls.Add(windowClose);windowClose.BringToFront();languageButton=MakeButton("RU",new Rectangle(205,25,48,29),false);languageButton.Font=new Font("Segoe UI",9);languageButton.Click+=delegate{if(installing)return;if(page==1)StoreFields();english=!english;ShowPage(page);};brand.Controls.Add(languageButton);languageButton.BringToFront();AcceptButton=next;CancelButton=close;using(var p=Rounded(new RectangleF(0,0,Width,Height),20))Region=new Region(p);Resize+=delegate{if(Width>40&&Height>40){using(var p=Rounded(new RectangleF(0,0,Width,Height),20)){if(Region!=null)Region.Dispose();Region=new Region(p);}}};ShowPage(0);
+  windowClose=MakeButton("×",new Rectangle(796,6,34,30),false);windowClose.AccessibleName=T("Закрыть мастер","Close setup");windowClose.FlatAppearance.BorderSize=0;windowClose.BackColor=Bg;windowClose.Click+=delegate{if(!installing)Close();};Controls.Add(windowClose);windowClose.BringToFront();languageButton=MakeButton("RU",new Rectangle(205,25,48,29),false);languageButton.Font=new Font("Segoe UI",9);languageButton.Click+=delegate{if(installing)return;if(page==1)StoreFields();english=!english;if(phrase=="hey dot"||phrase=="привет дот")phrase=english?"hey dot":"привет дот";ShowPage(page);};brand.Controls.Add(languageButton);languageButton.BringToFront();AcceptButton=next;CancelButton=close;using(var p=Rounded(new RectangleF(0,0,Width,Height),20))Region=new Region(p);Resize+=delegate{if(Width>40&&Height>40){using(var p=Rounded(new RectangleF(0,0,Width,Height),20)){if(Region!=null)Region.Dispose();Region=new Region(p);}}};ShowPage(0);
  }
  static Button MakeButton(string caption,Rectangle rect,bool main){
   var b=new QuietButton{Text=caption,Bounds=rect,FlatStyle=FlatStyle.Flat,BackColor=main?Accent:Field,ForeColor=main?Bg:Ink,Font=new Font("Segoe UI Semibold",10,FontStyle.Regular),UseVisualStyleBackColor=false};
@@ -77,7 +77,7 @@ sealed class Wizard : Form {
    LabelAt(T("Имя на виджете","Display name"),14,221,225,24,10,true);LabelAt(T("Фраза вызова","Wake phrase"),258,221,240,24,10,true);
    nameBox=Box(name,14,247,228);phraseBox=Box(phrase,258,247,240);nameBox.MaxLength=60;phraseBox.MaxLength=100;
    startBox=new CheckBox{Text=T("Запускать с Windows после калибровки","Start with Windows after calibration"),Bounds=new Rectangle(14,306,485,36),ForeColor=Ink,BackColor=Bg,Checked=startup,Font=new Font("Segoe UI",11)};content.Controls.Add(startBox);
-   LabelAt(T("Фраза должна быть на русском языке. Можно изменить в меню виджета.","The wake phrase must be in Russian. You can change it later in settings."),14,354,480,43,10,false,Muted);next.Text=T("Установить","Install");
+   LabelAt(T("Фразу можно задать на русском или английском и изменить в настройках.","Use an English or Russian wake phrase. Change it later in settings."),14,354,480,43,10,false,Muted);next.Text=T("Установить","Install");
   }else if(p==2){
    Header(T("Установка · 3 из 4","Setup · 3 of 4"),T("Устанавливаем DotWake","Installing DotWake"),T("Установка библиотек и модели выполняется в этом окне.","Setup installs the bundled dependencies and speech model."));
    statusLine=LabelAt(stages[Math.Min(stage,7)],14,166,484,34,15,true);
@@ -102,7 +102,7 @@ sealed class Wizard : Form {
    if(!demo&&Directory.Exists(destination)&&Directory.GetFileSystemEntries(destination).Length>0){if(!ExistingDotWake(destination))throw new Exception(T("Выбери новую пустую папку или существующую установку DotWake.","Choose an empty folder or an existing DotWake installation."));if(MessageBox.Show(this,T("Обновить или восстановить DotWake в этой папке? Имя, фраза и калибровка сохранятся.","Update or repair DotWake in this folder? Existing preferences and calibration will be preserved."),T("Восстановление установки","Repair installation"),MessageBoxButtons.YesNo,MessageBoxIcon.Question)!=DialogResult.Yes)return;}
    if(String.IsNullOrWhiteSpace(name)||name.Length>60)throw new Exception(T("Введите имя, не длиннее 60 символов.","Enter a display name of up to 60 characters."));
    phrase=Regex.Replace(phrase.Trim().ToLowerInvariant(),@"[\s,]+"," ");
-   if(!Regex.IsMatch(phrase,@"^[а-яё]+( [а-яё]+){0,9}$")||phrase.Length>100)throw new Exception(T("Введите русскую фразу вызова до 10 слов.","Enter a Russian wake phrase of up to 10 words."));
+   if(!Regex.IsMatch(phrase,@"^(?:[a-z]+( [a-z]+){0,9}|[а-яё]+( [а-яё]+){0,9})$")||phrase.Length>100)throw new Exception(T("Введите английскую или русскую фразу до 10 слов.","Enter an English or Russian wake phrase of up to 10 words."));
    installing=true;stage=0;log.Clear();ShowPage(2);if(demo){var timer=new Timer{Interval=450};timer.Tick+=delegate{stage++;if(stage<=7){statusLine.Text=stages[stage];stepLine.Text=T("Этап ","Step ")+Math.Min(stage+1,7)+T(" из 7"," of 7");progress.Stage=stage;progress.Invalidate();}if(stage>=7){timer.Stop();timer.Dispose();installing=false;success=true;ShowPage(3);}};timer.Start();}else Task.Factory.StartNew(Install);
   }catch(Exception ex){MessageBox.Show(this,ex.Message,T("Параметры установки","Setup options"),MessageBoxButtons.OK,MessageBoxIcon.Information);}
  }
@@ -147,7 +147,7 @@ sealed class Wizard : Form {
   CaptureLocal(dir,"motion");ShowPage(1);Application.DoEvents();System.Threading.Thread.Sleep(70);Application.DoEvents();CaptureLocal(dir,"transition");sw.Restart();while(sw.ElapsedMilliseconds<280){Application.DoEvents();System.Threading.Thread.Sleep(15);}CaptureLocal(dir,"settings");
  }
  void CaptureLocal(string dir,string name){using(var b=new Bitmap(Width,Height)){DrawToBitmap(b,new Rectangle(0,0,Width,Height));b.Save(Path.Combine(dir,name+".png"));}}
- public void SetLocale(bool en){english=en;ShowPage(page);}
+ public void SetLocale(bool en){english=en;if(phrase=="hey dot"||phrase=="привет дот")phrase=en?"hey dot":"привет дот";ShowPage(page);}
  public void RenderPreviews(){
   rendering=true;destination=@"C:\Users\Example\AppData\Local\DotWake";ShowInTaskbar=false;Opacity=0;StartPosition=FormStartPosition.Manual;Location=new Point(-30000,-30000);Show();Application.DoEvents();string dir=Path.Combine(AppDomain.CurrentDomain.BaseDirectory,english?"setup-previews":"setup-previews-ru");Directory.CreateDirectory(dir);
   for(int i=0;i<4;i++){stage=4;success=true;ShowPage(i);Application.DoEvents();using(var b=new Bitmap(Width,Height)){DrawToBitmap(b,new Rectangle(0,0,Width,Height));b.Save(Path.Combine(dir,"step-"+(i+1)+".png"));}}
@@ -211,16 +211,11 @@ sealed class Wizard : Form {
   }
   void Art(Graphics g){
    if(LocalArt){try{if(clip!=null){g.InterpolationMode=InterpolationMode.HighQualityBicubic;g.DrawImage(clip,new Rectangle(16,58,240,240),new Rectangle((frame%10)*256,(frame/10)*256,256,256),GraphicsUnit.Pixel);return;}if(cached==null){var file=Path.Combine(AppDomain.CurrentDomain.BaseDirectory,"local-avatar.png");using(var i=Image.FromFile(file))cached=new Bitmap(i);} g.InterpolationMode=InterpolationMode.HighQualityBicubic;g.DrawImage(cached,new Rectangle(16,58,240,240));return;}catch{}}
-   var saved=g.Save();double pulse=Math.Sin(Math.PI*pose);if(motionStart>=0){if(motionKind==1){g.TranslateTransform(140,174);g.RotateTransform((float)(6*Math.Sin(2*Math.PI*pose)*pulse));g.TranslateTransform(-140,-174);}if(motionKind==2)g.TranslateTransform(0,(float)(-7*pulse));}
-   // Independent project mascot: an asymmetric porcelain voice pebble, not an extracted ChatGPT character.
-   using(var shadow=new PathGradientBrush(new[]{new PointF(64,258),new PointF(208,258),new PointF(208,270),new PointF(64,270)})){shadow.CenterColor=Color.FromArgb(80,0,0,0);shadow.SurroundColors=new[]{Color.FromArgb(0,0,0,0)};g.FillEllipse(shadow,64,258,144,12);}
-   using(var shape=new GraphicsPath()){
-    shape.StartFigure();shape.AddBezier(65,155,72,99,122,86,166,100);shape.AddBezier(166,100,208,109,226,149,218,187);shape.AddBezier(218,187,212,225,175,249,129,247);shape.AddBezier(129,247,81,245,57,207,65,155);shape.CloseFigure();
-    using(var material=new PathGradientBrush(shape)){material.CenterPoint=new PointF(115,139);material.CenterColor=Color.FromArgb(255,253,250);material.SurroundColors=new[]{Color.FromArgb(160,160,158)};g.FillPath(material,shape);}
-    using(var outline=new Pen(Color.FromArgb(80,255,255,255),1))g.DrawPath(outline,shape);
-   }
-   using(var eyes=new SolidBrush(Color.FromArgb(33,33,33))){float eyeHeight=motionKind==0&&motionStart>=0?(float)(20-18*Math.Pow(pulse,6)):20;g.FillEllipse(eyes,111,169-eyeHeight/2,12,eyeHeight);g.FillEllipse(eyes,151,169-eyeHeight/2,12,eyeHeight);}
-   using(var ink=new SolidBrush(Color.FromArgb(170,172,171)))g.FillEllipse(ink,133,197,9,3);g.Restore(saved);
+   double pulse=Math.Sin(Math.PI*pose);
+   float blink=(motionKind==0&&motionStart>=0)?(float)Math.Pow(pulse,6):0;
+   float tilt=(motionKind==1&&motionStart>=0)?(float)(6*Math.Sin(2*Math.PI*pose)*pulse):0;
+   float lift=(motionKind==2&&motionStart>=0)?(float)(-7*pulse):0;
+   DotWakeArt.Draw(g,new RectangleF(45,90,182,170),blink,tilt,lift);
   }
   protected override void OnPaint(PaintEventArgs e){
    var g=e.Graphics;g.SmoothingMode=SmoothingMode.AntiAlias;g.Clear(Side);
@@ -229,7 +224,7 @@ sealed class Wizard : Form {
    Art(g);
    using(var path=Rounded(new RectangleF(24,269,224,36),18))using(var fill=new SolidBrush(Color.FromArgb(52,52,52)))g.FillPath(fill,path);
    using(var p=new Pen(Muted,1.7f)){p.StartCap=LineCap.Round;p.EndCap=LineCap.Round;int[] heights={8,16,24,12,7};for(int i=0;i<5;i++)g.DrawLine(p,43+i*4,287-heights[i]/2f,43+i*4,287+heights[i]/2f);}
-   using(var f=new Font("Segoe UI",11))using(var b=new SolidBrush(Ink))g.DrawString("«Привет, Дот»",f,b,77,276);
+   using(var f=new Font("Segoe UI",11))using(var b=new SolidBrush(Ink))g.DrawString(English?"“Hey, Dot”":"«Привет, Дот»",f,b,77,276);
    string[] steps=English?new[]{"Welcome","Preferences","Installing","Finish"}:new[]{"Начало","Настройки","Установка","Готово"};int active=Page();
    for(int i=0;i<4;i++){
     int y=324+i*36;if(i==active)using(var p=Rounded(new RectangleF(20,y-2,232,33),9))using(var b=new SolidBrush(Color.FromArgb(58,58,58)))g.FillPath(b,p);

@@ -12,7 +12,7 @@ import time
 import threading
 import atexit
 from datetime import datetime
-from dotwake import ROOT, PHRASE, MODEL, matches, get_phrase
+from dotwake import ROOT, PHRASE, model_path, valid_phrase, matches, get_phrase
 
 LOG = ROOT / "wake-loop.log"
 PANEL = ROOT / "CallPanelV38.exe"
@@ -191,12 +191,12 @@ def start_official_app(stopped=lambda: False):
 def invoke():
     return subprocess.run(["powershell.exe","-NoLogo","-NoProfile","-STA","-File",str(ROOT/"CallButton.ps1"),"-Mode","BackgroundInvoke"], cwd=ROOT, creationflags=CREATE_NO_WINDOW, timeout=15, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL).returncode == 0
 
-def listen(model, device, stopped, state=get_call_state):
+def listen(model, device, stopped, state=get_call_state, phrase=None):
     import vosk
     import sounddevice as sd
     info = sd.query_devices(device, "input")
     rate = int(info["default_samplerate"])
-    phrase = get_phrase()
+    phrase = phrase or get_phrase()
     recognizer = vosk.KaldiRecognizer(model, rate, json.dumps([phrase,"[unk]"],ensure_ascii=False))
     chunks = queue.Queue(maxsize=8)
     def callback(indata, frames, time_info, status):
@@ -226,7 +226,7 @@ def loop(stopped, device=None):
     if not (ROOT/"call-button.json").is_file() or not PANEL.is_file():
         raise RuntimeError("Не найдена калибровка или панель.")
     vosk.SetLogLevel(-1)
-    model=vosk.Model(str(MODEL))
+    model=None; loaded_path=None
     panel=None
     note("Голосовой помощник запущен. Ctrl+C или StopWake.cmd — остановить.")
     while not stopped():
@@ -235,7 +235,13 @@ def loop(stopped, device=None):
             note("Звонок активен или не подтверждена готовность. Микрофон помощника отключён.")
             s=wait_for(lambda x:x in ("ready","missing"),get_call_state,stopped,interval=1.2)
             if s is None: break
-        try: result=listen(model,device,stopped)
+        try:
+            phrase=get_phrase()
+            target_path=model_path(phrase)
+            if loaded_path!=target_path:
+                model=None; loaded_path=None
+                model=vosk.Model(str(target_path)); loaded_path=target_path
+            result=listen(model,device,stopped,phrase=phrase)
         except Exception as exc:
             note("Микрофон недоступен: "+type(exc).__name__+". Повтор через 5 сек.")
             for _ in range(10):
@@ -308,8 +314,8 @@ def loop(stopped, device=None):
     note("Голосовой помощник остановлен.")
 
 def self_test():
-    assert matches("Привет дот", PHRASE)
-    assert not matches("Привет", PHRASE)
+    assert matches("Hey dot", PHRASE)
+    assert not matches("Hey", PHRASE)
     a=iter(["active","unknown","ready"])
     assert wait_for(lambda x:x=="ready",lambda:next(a),lambda:False,1,0)=="ready"
     b=iter(["unknown","active"])
@@ -317,8 +323,12 @@ def self_test():
     assert wait_for(lambda x:True,lambda:"ready",lambda:True,1,0) is None
     import vosk
     vosk.SetLogLevel(-1)
-    model=vosk.Model(str(MODEL))
-    vosk.KaldiRecognizer(model,16000,json.dumps([get_phrase(),"[unk]"],ensure_ascii=False))
+    assert valid_phrase("hey dot") and valid_phrase("привет дот") and not valid_phrase("hey дот")
+    assert model_path("hey dot") != model_path("привет дот")
+    for phrase in ("hey dot","привет дот",get_phrase()):
+        model=vosk.Model(str(model_path(phrase)))
+        vosk.KaldiRecognizer(model,16000,json.dumps([phrase,"[unk]"],ensure_ascii=False))
+        del model
     print("OK: грамматика и логика ожидания/звонка. Микрофон не открыт, вызов не запускается.")
 
 def main():

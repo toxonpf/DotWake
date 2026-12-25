@@ -1,7 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="850" height="240" viewBox="0 0 850 240">
- <defs><radialGradient id="pebble" cx=".34" cy=".24" r=".82"><stop stop-color="#fffdfa"/><stop offset="1" stop-color="#a3a3a1"/></radialGradient></defs>
- <rect width="850" height="240" rx="28" fill="#202020"/>
- <g transform="translate(48 43)"><path d="M8 55C15 0 65-13 109 0C151 9 169 49 161 87C155 125 118 149 72 147C24 145 0 107 8 55Z" fill="url(#pebble)"/><ellipse cx="60" cy="69" rx="6" ry="10" fill="#212121"/><ellipse cx="100" cy="69" rx="6" ry="10" fill="#212121"/></g>
- <g font-family="Segoe UI,Arial,sans-serif"><text x="258" y="108" font-size="60" font-weight="600" fill="#f3f3f3">DotWake</text><text x="262" y="149" font-size="24" fill="#c4c4c4">Say the word. Start a conversation.</text><text x="262" y="184" font-size="14" fill="#a3a3a3">Windows · Local voice trigger</text></g>
- <g fill="none" stroke="#a4a4a4" stroke-width="2" stroke-linecap="round"><path d="M721 113v14m12-26v38m12-50v62m12-42v22m12-33v44m12-26v8"/></g>
+<defs><radialGradient id="cloud" cx=".4" cy=".33" r=".8"><stop stop-color="#fffefb"/><stop offset="1" stop-color="#dadad7"/></radialGradient></defs>
+<rect width="850" height="240" rx="24" fill="#202020"/>
+<g transform="translate(45 43)"><path d="M8 69C0 44 17 22 43 27C45 6 68 -2 86 12C105 -2 131 12 132 37C156 36 173 58 162 82C174 104 155 130 132 126C120 150 91 155 74 138C54 150 26 136 27 111C5 108 -4 87 8 69Z" fill="url(#cloud)"/><ellipse cx="68.5" cy="72" rx="5.5" ry="9.5" fill="#222"/><ellipse cx="104.5" cy="72" rx="5.5" ry="9.5" fill="#222"/></g>
+<g font-family="Segoe UI,Arial,sans-serif"><text x="260" y="107" font-size="60" font-weight="600" fill="#f3f3f3">DotWake</text><text x="264" y="148" font-size="24" fill="#c4c4c4">Call Dot by voice.</text><text x="264" y="183" font-size="14" fill="#a3a3a3">Windows · English / Russian recognition</text></g>
 </svg>
