@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.IO;
 using System.IO.Compression;
 using System.Reflection;
@@ -17,7 +17,7 @@ static class Installer {
   Application.EnableVisualStyles();Application.SetCompatibleTextRenderingDefault(false);
   if(args.Length==1&&args[0]=="--verify"){using(var s=Assembly.GetExecutingAssembly().GetManifestResourceStream("DotWake.Payload"))using(var z=new ZipArchive(s,ZipArchiveMode.Read))return z.GetEntry("Install.ps1")!=null&&z.GetEntry("CallPanelV39.exe")!=null&&z.GetEntry("offline-model.zip")!=null&&z.GetEntry("offline-model-en.zip")!=null&&z.GetEntry("offline-model-license.txt")!=null&&z.GetEntry("wheelhouse/vosk-0.3.45-py3-none-win_amd64.whl")!=null&&z.GetEntry("settings.txt")==null&&z.GetEntry("call-button.json")==null?0:1;}
   using(var f=new Wizard(args.Length==1&&(args[0]=="--preview"||args[0]=="--render-motion-test"||args[0]=="--render-local-docs"||args[0]=="--render-local-docs-ru"))){
-   if(args.Length==1&&(args[0]=="--render-preview"||args[0]=="--render-preview-ru")){if(args[0]=="--render-preview-ru")f.SetLocale(false);f.RenderPreviews();return 0;}if(args.Length==1&&args[0]=="--render-motion-test"){f.RenderMotionTest();return 0;}if(args.Length==1&&(args[0]=="--render-local-docs"||args[0]=="--render-local-docs-ru")){if(args[0]=="--render-local-docs-ru")f.SetLocale(false);f.RenderLocalDocs();return 0;}
+   if(args.Length==1&&(args[0]=="--render-preview"||args[0]=="--render-preview-ru")){if(args[0]=="--render-preview-ru")f.SetLocale(false);f.RenderPreviews();return 0;}if(args.Length==1&&args[0]=="--test-folders"){f.TestFolders();return 0;}if(args.Length==1&&args[0]=="--test-public-motion"){f.TestPublicMotion();return 0;}if(args.Length==1&&args[0]=="--render-motion-test"){f.RenderMotionTest();return 0;}if(args.Length==1&&(args[0]=="--render-local-docs"||args[0]=="--render-local-docs-ru")){if(args[0]=="--render-local-docs-ru")f.SetLocale(false);f.RenderLocalDocs();return 0;}
    Application.Run(f);
   }return 0;
  }
@@ -37,12 +37,12 @@ sealed class Wizard : Form {
  readonly string[] ruStages={"Подготавливаем файлы","Копируем приложение","Создаём окружение Python","Устанавливаем библиотеки","Распаковываем модель речи","Проверяем распознавание","Создаём ярлыки","Готово"}; readonly string[] enStages={"Preparing files","Copying DotWake","Creating Python environment","Installing dependencies","Unpacking speech model","Testing recognition","Creating shortcuts","Done"}; string[] stages {get{return english?enStages:ruStages;}}
  readonly bool demo; public Wizard(bool preview=false){demo=preview;if(!demo){try{var saved=File.ReadAllLines(Path.Combine(destination,"settings.txt"),Encoding.UTF8);if(saved.Length==3){name=saved[1];phrase=saved[2];}}catch{}}
   Text="DotWake Setup";StartPosition=FormStartPosition.CenterScreen;FormBorderStyle=FormBorderStyle.None;ClientSize=new Size(840,500);MinimumSize=Size;MaximizeBox=false;BackColor=Bg;ForeColor=Ink;Font=new Font("Segoe UI",10);AutoScaleMode=AutoScaleMode.Dpi;DoubleBuffered=true;
-  var sidebar=new BrandPanel();brand=sidebar;sidebar.Bounds=new Rectangle(0,0,272,500);sidebar.Page=()=>page;sidebar.LocalArt=demo||File.Exists(Path.Combine(AppDomain.CurrentDomain.BaseDirectory,"local-avatar.png"));Controls.Add(sidebar);sidebar.MouseDown+=DragWindow;
+  var sidebar=new BrandPanel();brand=sidebar;sidebar.Bounds=new Rectangle(0,0,272,500);sidebar.Page=()=>page==4?1:page;sidebar.LocalArt=File.Exists(Path.Combine(AppDomain.CurrentDomain.BaseDirectory,"local-avatar.png"));Controls.Add(sidebar);sidebar.MouseDown+=DragWindow;
   content.Bounds=new Rectangle(294,18,500,410);content.BackColor=Bg;Controls.Add(content);content.MouseDown+=DragWindow;
   footer.Bounds=new Rectangle(308,453,155,26);footer.ForeColor=Muted;footer.Font=new Font("Segoe UI",9);Controls.Add(footer);
   back=MakeButton(T("Назад","Back"),new Rectangle(582,440,104,44),false);next=MakeButton(T("Далее","Next"),new Rectangle(696,440,122,44),true);close=MakeButton(T("Отмена","Cancel"),new Rectangle(470,440,104,44),false);Controls.AddRange(new Control[]{back,next,close});
-  back.Click+=delegate{if(page==1){StoreFields();ShowPage(0);}};
-  close.Click+=delegate{if(!installing)Close();};next.Click+=delegate{Advance();};
+  back.Click+=delegate{if(page==4){ShowPage(1);}else if(page==1){StoreFields();ShowPage(0);}};
+  close.Click+=delegate{if(page==4){ShowPage(1);}else if(!installing)Close();};next.Click+=delegate{Advance();};
   FormClosing+=delegate(object sender,FormClosingEventArgs e){if(installing){e.Cancel=true;return;}};
   windowClose=MakeButton("×",new Rectangle(796,6,34,30),false);windowClose.AccessibleName=T("Закрыть мастер","Close setup");windowClose.FlatAppearance.BorderSize=0;windowClose.BackColor=Bg;windowClose.Click+=delegate{if(!installing)Close();};Controls.Add(windowClose);windowClose.BringToFront();languageButton=MakeButton("RU",new Rectangle(205,25,48,29),false);languageButton.Font=new Font("Segoe UI",9);languageButton.Click+=delegate{if(installing)return;if(page==1)StoreFields();english=!english;if(phrase=="hey dot"||phrase=="привет дот")phrase=english?"hey dot":"привет дот";ShowPage(page);};brand.Controls.Add(languageButton);languageButton.BringToFront();AcceptButton=next;CancelButton=close;using(var p=Rounded(new RectangleF(0,0,Width,Height),20))Region=new Region(p);Resize+=delegate{if(Width>40&&Height>40){using(var p=Rounded(new RectangleF(0,0,Width,Height),20)){if(Region!=null)Region.Dispose();Region=new Region(p);}}};ShowPage(0);
  }
@@ -61,7 +61,7 @@ sealed class Wizard : Form {
  void StoreFields(){if(pathBox!=null&&!pathBox.IsDisposed){destination=pathBox.Text.Trim();name=nameBox.Text.Trim();phrase=phraseBox.Text.Trim();startup=startBox.Checked;}}
  void ShowPage(int p){
   Bitmap oldFrame=null;int direction=p>page?1:-1;if(transition!=null){transition.Dispose();transition=null;}if(Visible&&!rendering&&page!=p)oldFrame=CaptureContent();page=p;brand.English=english;languageButton.Text=english?"RU":"EN";languageButton.AccessibleName=english?"Switch to Russian":"Переключить на английский";languageButton.Enabled=!installing;back.Text=T("Назад","Back");close.Text=T("Отмена","Cancel");windowClose.AccessibleName=T("Закрыть мастер","Close setup");windowClose.Enabled=!installing;content.SuspendLayout();while(content.Controls.Count>0){var c=content.Controls[0];content.Controls.Remove(c);c.Dispose();}
-  footer.Text=demo?T("Предпросмотр","Preview"):"DotWake · Beta";back.Visible=p==1;close.Visible=p<2;next.Visible=true;next.Enabled=true;
+  footer.Text=demo?T("Предпросмотр","Preview"):"DotWake · Beta";back.Visible=p==1||p==4;close.Visible=p<2||p==4;next.Visible=true;next.Enabled=true;
   if(p==0){
    Header(T("Установка · 1 из 4","Setup · 1 of 4"),T("Позови Dot голосом","Call Dot by voice"),T("Назови свою фразу, и ChatGPT откроет голосовой звонок.","Say your wake phrase to start a voice call in ChatGPT."));
    LabelAt(T("Распознавание на компьютере","Speech recognition on your device"),14,176,460,30,13,true);
@@ -73,12 +73,12 @@ sealed class Wizard : Form {
    Header(T("Установка · 2 из 4","Setup · 2 of 4"),T("Настрой DotWake","Set up DotWake"),T("Имя, фраза и папка установки. Эти настройки можно будет изменить позже.","Choose the installation folder, display name and wake phrase."));
    LabelAt(T("Папка установки","Installation folder"),14,151,480,24,10,true);
    pathBox=Box(destination,14,178,426);
-   var browse=MakeButton("…",new Rectangle(449,177,49,31),false);content.Controls.Add(browse);browse.Click+=delegate{using(var d=new FolderBrowserDialog()){if(d.ShowDialog(this)==DialogResult.OK)pathBox.Text=Path.Combine(d.SelectedPath,"DotWake");}};
+   var browse=MakeButton("…",new Rectangle(449,178,49,36),false);browse.AccessibleName=T("Выбрать папку","Browse folders");content.Controls.Add(browse);browse.Click+=delegate{BeginFolderPicker();};
    LabelAt(T("Имя на виджете","Display name"),14,221,225,24,10,true);LabelAt(T("Фраза вызова","Wake phrase"),258,221,240,24,10,true);
    nameBox=Box(name,14,247,228);phraseBox=Box(phrase,258,247,240);nameBox.MaxLength=60;phraseBox.MaxLength=100;
    startBox=new CheckBox{Text=T("Запускать с Windows после калибровки","Start with Windows after calibration"),Bounds=new Rectangle(14,306,485,36),ForeColor=Ink,BackColor=Bg,Checked=startup,Font=new Font("Segoe UI",11)};content.Controls.Add(startBox);
    LabelAt(T("Фразу можно задать на русском или английском и изменить в настройках.","Use an English or Russian wake phrase. Change it later in settings."),14,354,480,43,10,false,Muted);next.Text=T("Установить","Install");
-  }else if(p==2){
+  }else if(p==4){BuildFolderPicker();}else if(p==2){
    Header(T("Установка · 3 из 4","Setup · 3 of 4"),T("Устанавливаем DotWake","Installing DotWake"),T("Установка библиотек и модели выполняется в этом окне.","Setup installs the bundled dependencies and speech model."));
    statusLine=LabelAt(stages[Math.Min(stage,7)],14,166,484,34,15,true);
    progress=new ProgressStrip{Bounds=new Rectangle(14,210,484,10),Stage=stage};content.Controls.Add(progress);
@@ -92,11 +92,115 @@ sealed class Wizard : Form {
    else{var error=new TextBox{Text=log.ToString(),Bounds=new Rectangle(14,162,484,223),ReadOnly=true,Multiline=true,ScrollBars=ScrollBars.Vertical,BackColor=Field,ForeColor=Ink,BorderStyle=BorderStyle.FixedSingle};content.Controls.Add(error);error.SelectionStart=error.TextLength;error.ScrollToCaret();}
    next.Text=T("Закрыть","Close");
   }
-  content.ResumeLayout(true);Invalidate(true);if(oldFrame!=null){var newFrame=CaptureContent();transition=new PageTransition(oldFrame,newFrame,direction);transition.Bounds=content.ClientRectangle;content.Controls.Add(transition);transition.BringToFront();transition.Finished+=delegate{if(transition!=null){var t=transition;transition=null;t.Dispose();}};}
+  CancelButton=p==4?back:close;content.ResumeLayout(true);Invalidate(true);if(oldFrame!=null){var newFrame=CaptureContent();transition=new PageTransition(oldFrame,newFrame,direction);transition.Bounds=content.ClientRectangle;content.Controls.Add(transition);transition.BringToFront();transition.Finished+=delegate{if(transition!=null){var t=transition;transition=null;t.Dispose();}};}
+ }
+ // Keep folder navigation inside the wizard and show the exact installation target.
+ string folderDirectory;
+ TextBox folderAddress;
+ ListBox folderList;
+ Label folderHint;
+ Button folderUp;
+ sealed class FolderRow {
+  public readonly string PathName,Caption;public readonly bool Drive;
+  public FolderRow(string path,string title,bool drive=false){PathName=path;Caption=title;Drive=drive;}
+  public override string ToString(){return Caption;}
+ }
+ static string DestinationFor(string parent){
+  var full=Path.GetFullPath(parent);
+  return String.Equals(Path.GetFileName(full.TrimEnd(Path.DirectorySeparatorChar,Path.AltDirectorySeparatorChar)),"DotWake",StringComparison.OrdinalIgnoreCase)?full:Path.Combine(full,"DotWake");
+ }
+ void BeginFolderPicker(){
+  StoreFields();folderDirectory=null;
+  try{
+   string p=Path.GetFullPath(destination);
+   if(String.Equals(Path.GetFileName(p.TrimEnd(Path.DirectorySeparatorChar,Path.AltDirectorySeparatorChar)),"DotWake",StringComparison.OrdinalIgnoreCase))p=Path.GetDirectoryName(p);
+   while(!String.IsNullOrEmpty(p)&&!Directory.Exists(p))p=Path.GetDirectoryName(p);
+   folderDirectory=p;
+  }catch{}
+  if(String.IsNullOrEmpty(folderDirectory))folderDirectory=Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
+  ShowPage(4);
+ }
+ void BuildFolderPicker(){
+  LabelAt(T("Установка · 2 из 4","Setup · 2 of 4"),14,14,480,24,10,false,Muted);
+  LabelAt(T("Папка установки","Choose a folder"),12,44,495,51,25,true);
+  LabelAt(T("Выбери диск или папку. Двойной щелчок открывает её.","Select a drive or folder. Double-click to open it."),14,98,484,42,11,false,Muted);
+  folderUp=MakeButton(T("Вверх","Up"),new Rectangle(14,142,70,36),false);content.Controls.Add(folderUp);
+  var drives=MakeButton(T("Диски","Drives"),new Rectangle(92,142,76,36),false);content.Controls.Add(drives);
+  folderAddress=Box("",176,142,255);folderAddress.AccessibleName=T("Путь к папке","Folder path");
+  var go=MakeButton(T("ОК","Go"),new Rectangle(439,142,59,36),false);content.Controls.Add(go);
+  folderList=new ListBox{Bounds=new Rectangle(14,190,484,160),BackColor=Field,ForeColor=Ink,Font=new Font("Segoe UI",10),BorderStyle=BorderStyle.FixedSingle,DrawMode=DrawMode.OwnerDrawFixed,ItemHeight=30,IntegralHeight=false,AccessibleName=T("Папки и диски","Folders and drives")};
+  content.Controls.Add(folderList);
+  folderHint=LabelAt("",14,358,484,44,10,false,Muted);
+  folderList.DrawItem+=DrawFolderRow;folderList.SelectedIndexChanged+=delegate{UpdateFolderHint();};
+  folderList.DoubleClick+=delegate{OpenFolderRow();};
+  folderList.KeyDown+=delegate(object sender,KeyEventArgs e){if(e.KeyCode==Keys.Enter){e.SuppressKeyPress=true;OpenFolderRow();}};
+  folderAddress.KeyDown+=delegate(object sender,KeyEventArgs e){if(e.KeyCode==Keys.Enter){e.SuppressKeyPress=true;NavigateFolder(folderAddress.Text.Trim());}};
+  folderUp.Click+=delegate{if(folderDirectory!=null){string current=folderDirectory.TrimEnd(Path.DirectorySeparatorChar);NavigateFolder(String.Equals(current,Path.GetPathRoot(folderDirectory).TrimEnd(Path.DirectorySeparatorChar),StringComparison.OrdinalIgnoreCase)?null:Path.GetDirectoryName(current));}};
+  drives.Click+=delegate{NavigateFolder(null);};go.Click+=delegate{NavigateFolder(folderAddress.Text.Trim());};
+  next.Text=T("Выбрать","Choose folder");close.Visible=false;
+  var initial=folderDirectory;folderDirectory=null;
+  if(!NavigateFolder(initial))NavigateFolder(null);
+ }
+ bool NavigateFolder(string path){
+  try{
+   var rows=new System.Collections.Generic.List<FolderRow>();
+   string current=null;
+   if(String.IsNullOrWhiteSpace(path)){
+    foreach(var d in DriveInfo.GetDrives())rows.Add(new FolderRow(d.Name,d.Name,true));
+   }else{
+    current=Path.GetFullPath(path);
+    if(!Directory.Exists(current))throw new DirectoryNotFoundException();
+    foreach(var d in new DirectoryInfo(current).GetDirectories()){
+     if((d.Attributes & (FileAttributes.Hidden|FileAttributes.System))==0)rows.Add(new FolderRow(d.FullName,d.Name));
+    }
+    rows.Sort((a,b)=>StringComparer.CurrentCultureIgnoreCase.Compare(a.Caption,b.Caption));
+   }
+   folderDirectory=current;
+   folderList.BeginUpdate();try{folderList.Items.Clear();foreach(var row in rows)folderList.Items.Add(row);}finally{folderList.EndUpdate();}
+   folderAddress.Text=folderDirectory??"";folderUp.Enabled=folderDirectory!=null;UpdateFolderHint();return true;
+  }catch{
+   folderHint.Text=T("Не удалось открыть папку. Проверь путь или выбери другой диск.","Can't open this folder. Check the path or choose another drive.");return false;
+  }
+ }
+ void DrawFolderRow(object sender,DrawItemEventArgs e){
+  if(e.Index<0)return;var row=(FolderRow)folderList.Items[e.Index];var g=e.Graphics;g.SmoothingMode=SmoothingMode.AntiAlias;
+  bool selected=(e.State&DrawItemState.Selected)!=0;
+  using(var b=new SolidBrush(selected?Color.FromArgb(68,68,68):Field))g.FillRectangle(b,e.Bounds);
+  float x=e.Bounds.X+12,y=e.Bounds.Y+e.Bounds.Height/2f;
+  using(var pen=new Pen(selected?Ink:Muted,1.5f)){
+   pen.StartCap=LineCap.Round;pen.EndCap=LineCap.Round;pen.LineJoin=LineJoin.Round;
+   if(row.Drive){g.DrawRectangle(pen,x,y-6,16,12);g.DrawLine(pen,x+3,y+2,x+7,y+2);}
+   else{g.DrawLines(pen,new[]{new PointF(x,y+6),new PointF(x,y-6),new PointF(x+6,y-6),new PointF(x+8,y-3),new PointF(x+16,y-3),new PointF(x+16,y+6),new PointF(x,y+6)});}
+  }
+  TextRenderer.DrawText(g,row.Caption,folderList.Font,new Rectangle(e.Bounds.X+38,e.Bounds.Y,e.Bounds.Width-64,e.Bounds.Height),Ink,TextFormatFlags.VerticalCenter|TextFormatFlags.EndEllipsis|TextFormatFlags.SingleLine);
+  using(var pen=new Pen(Muted,1.3f)){float right=e.Bounds.Right-13;g.DrawLines(pen,new[]{new PointF(right-4,y-4),new PointF(right,y),new PointF(right-4,y+4)});}
+  if((e.State&DrawItemState.Focus)!=0&&selected){using(var p=new Pen(Muted)){p.DashStyle=DashStyle.Dot;g.DrawRectangle(p,e.Bounds.X+1,e.Bounds.Y+1,e.Bounds.Width-3,e.Bounds.Height-3);}}
+ }
+ string SelectedFolder(){var row=folderList.SelectedItem as FolderRow;return row==null?folderDirectory:row.PathName;}
+ void OpenFolderRow(){var row=folderList.SelectedItem as FolderRow;if(row!=null)NavigateFolder(row.PathName);}
+ void UpdateFolderHint(){
+  string chosen=SelectedFolder();next.Enabled=!String.IsNullOrEmpty(chosen);
+  folderHint.Text=chosen==null?T("Выбери диск для продолжения.","Choose a drive to continue."):T("Установка в:","Install to:")+"\r\n"+DestinationFor(chosen);
+ }
+ void UseFolder(){
+  string chosen=SelectedFolder();if(String.IsNullOrEmpty(chosen))return;
+  if(!Directory.Exists(chosen)){folderHint.Text=T("Папка недоступна.","This folder is unavailable.");return;}
+  destination=DestinationFor(chosen);ShowPage(1);
+ }
+ public void TestFolders(){
+  rendering=true;destination=Path.Combine(Path.GetTempPath(),"DotWake");ShowPage(1);
+  nameBox.Text="Test name";phraseBox.Text="hey dot";startBox.Checked=true;BeginFolderPicker();
+  if(page!=4||folderDirectory==null||!next.Enabled)throw new Exception("Folder picker did not open.");
+  if(!NavigateFolder(null)||folderList.Items.Count==0||next.Enabled)throw new Exception("Drive list invalid.");
+  if(!NavigateFolder(Path.GetTempPath()))throw new Exception("Cannot navigate to temp.");
+  folderList.ClearSelected();string expected=DestinationFor(Path.GetTempPath());UseFolder();
+  if(page!=1||pathBox.Text!=expected||nameBox.Text!="Test name"||phraseBox.Text!="hey dot"||!startBox.Checked)throw new Exception("Selection did not preserve options.");
+  BeginFolderPicker();if(NavigateFolder(Path.Combine(Path.GetTempPath(),Guid.NewGuid().ToString())))throw new Exception("Accepted invalid directory.");
+  ShowPage(1);if(pathBox.Text!=expected)throw new Exception("Back changed installation folder.");
  }
  static bool ExistingDotWake(string dest){return File.Exists(Path.Combine(dest,".dotwake-install"))||(File.Exists(Path.Combine(dest,"WakeBackground.pyw"))&&(File.Exists(Path.Combine(dest,"CallPanelV39.exe"))||File.Exists(Path.Combine(dest,"CallPanelV38.exe")))&&File.Exists(Path.Combine(dest,"requirements.txt")));}
  void Advance(){
-  if(page==0){ShowPage(1);return;}if(page==3){Close();return;}if(page!=1)return;
+  if(page==0){ShowPage(1);return;}if(page==4){UseFolder();return;}if(page==3){Close();return;}if(page!=1)return;
   StoreFields();try{
    destination=Path.GetFullPath(destination);
    if(!demo&&Directory.Exists(destination)&&Directory.GetFileSystemEntries(destination).Length>0){if(!ExistingDotWake(destination))throw new Exception(T("Выбери новую пустую папку или существующую установку DotWake.","Choose an empty folder or an existing DotWake installation."));if(MessageBox.Show(this,T("Обновить или восстановить DotWake в этой папке? Имя, фраза и калибровка сохранятся.","Update or repair DotWake in this folder? Existing preferences and calibration will be preserved."),T("Восстановление установки","Repair installation"),MessageBoxButtons.YesNo,MessageBoxIcon.Question)!=DialogResult.Yes)return;}
@@ -140,6 +244,16 @@ sealed class Wizard : Form {
    if(line.StartsWith("STAGE|")){int value;if(Int32.TryParse(line.Substring(6),out value)){stage=Math.Min(7,Math.Max(0,value));if(page==2){statusLine.Text=stages[stage];stepLine.Text=T("Этап ","Step ")+Math.Min(stage+1,7)+T(" из 7"," of 7");progress.Stage=stage;progress.Invalidate();}}}
    else{if(log.Length>22000)log.Remove(0,10000);log.AppendLine(line);if(page==2&&details.Visible){details.Text=log.ToString();details.SelectionStart=details.TextLength;details.ScrollToCaret();}}
   });}catch{}}
+ public void TestPublicMotion(){
+  rendering=true;brand.LocalArt=false;ShowInTaskbar=false;Opacity=0;StartPosition=FormStartPosition.Manual;Location=new Point(-30000,-30000);Show();Application.DoEvents();
+  using(var before=new Bitmap(brand.Width,brand.Height))using(var after=new Bitmap(brand.Width,brand.Height)){
+   brand.DrawToBitmap(before,brand.ClientRectangle);brand.BeginDemoMotion();var sw=Stopwatch.StartNew();
+   while(sw.ElapsedMilliseconds<310){Application.DoEvents();System.Threading.Thread.Sleep(10);}
+   brand.DrawToBitmap(after,brand.ClientRectangle);
+   int changed=0;for(int y=88;y<246;y++)for(int x=40;x<230;x++)if(before.GetPixel(x,y)!=after.GetPixel(x,y))changed++;
+   if(changed<20)throw new Exception("Public companion motion did not change pixels.");
+  }
+ }
  public void RenderMotionTest(){
   destination=@"C:\Users\Example\AppData\Local\DotWake";ShowInTaskbar=false;Opacity=0;StartPosition=FormStartPosition.Manual;Location=new Point(-30000,-30000);Show();Application.DoEvents();
   string dir=Path.Combine(AppDomain.CurrentDomain.BaseDirectory,"setup-local-previews");Directory.CreateDirectory(dir);
@@ -157,7 +271,7 @@ sealed class Wizard : Form {
  public void SetLocale(bool en){english=en;if(phrase=="hey dot"||phrase=="привет дот")phrase=en?"hey dot":"привет дот";ShowPage(page);}
  public void RenderPreviews(){
   rendering=true;brand.LocalArt=false;destination=@"C:\Users\Example\AppData\Local\DotWake";ShowInTaskbar=false;Opacity=0;StartPosition=FormStartPosition.Manual;Location=new Point(-30000,-30000);Show();Application.DoEvents();string dir=Path.Combine(AppDomain.CurrentDomain.BaseDirectory,english?"setup-previews":"setup-previews-ru");Directory.CreateDirectory(dir);
-  for(int i=0;i<4;i++){stage=4;success=true;ShowPage(i);Application.DoEvents();using(var b=new Bitmap(Width,Height)){DrawToBitmap(b,new Rectangle(0,0,Width,Height));b.Save(Path.Combine(dir,"step-"+(i+1)+".png"));}}
+  for(int i=0;i<4;i++){stage=4;success=true;ShowPage(i);Application.DoEvents();using(var b=new Bitmap(Width,Height)){DrawToBitmap(b,new Rectangle(0,0,Width,Height));b.Save(Path.Combine(dir,"step-"+(i+1)+".png"));}} ShowPage(1);folderDirectory=null;ShowPage(4);Application.DoEvents();CaptureLocal(dir,"folder-picker");
  }
  Bitmap CaptureContent(){var b=new Bitmap(content.Width,content.Height,PixelFormat.Format32bppPArgb);content.DrawToBitmap(b,content.ClientRectangle);return b;}
  sealed class PageTransition:Control{

@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Diagnostics;
 using System.Drawing;
 using System.Drawing.Drawing2D;
@@ -15,11 +15,11 @@ internal static class Program {
         int startedIndex=Array.IndexOf(args,"--started-ms");long startedMs=0;
         if(startedIndex>=0&&startedIndex+1<args.Length)long.TryParse(args[startedIndex+1],out startedMs);
         bool created;
-        using (var mutex = new Mutex(true, (args.Length==1 && (args[0]=="--render-preview"||args[0]=="--test-inline")) ? @"Local\DotWake.RenderPreview" : @"Local\DotWake.CallPanel", out created)) {
+        using (var mutex = new Mutex(true, (args.Length==1 && (args[0]=="--render-preview"||args[0]=="--test-inline"||args[0]=="--test-controls")) ? @"Local\DotWake.RenderPreview" : (preview ? @"Local\DotWake.PanelPreview" : @"Local\DotWake.CallPanel"), out created)) {
             if (!created) return;
             Application.EnableVisualStyles();
             Application.SetCompatibleTextRenderingDefault(false);
-            if(args.Length==1 && args[0]=="--render-preview"){using(var panel=new CallPanel(true)){panel.RenderPreviews();}return;}if(args.Length==1&&args[0]=="--test-inline"){using(var panel=new CallPanel(true)){panel.TestInline();}return;} Application.Run(new CallPanel(preview,initiated,startedMs));
+            if(args.Length==1 && args[0]=="--render-preview"){using(var panel=new CallPanel(true)){panel.RenderPreviews();}return;}if(args.Length==1&&args[0]=="--test-inline"){using(var panel=new CallPanel(true)){panel.TestInline();}return;}if(args.Length==1&&args[0]=="--test-controls"){using(var panel=new CallPanel(true)){panel.TestControlClicks();}return;} Application.Run(new CallPanel(preview,initiated,startedMs));
         }
     }
 }
@@ -172,7 +172,7 @@ internal sealed class CallPanel : Form {
         Invalidate(new Rectangle(0,0,64,64));
     }
     Stopwatch elapsed; TimeSpan elapsedOffset=TimeSpan.Zero; bool originalTimerSynced;
-    bool busy, confirmed, audioConfirmed, muted, hangupPending; DateTime hangupSince; bool? pendingAction, expectedMute; DateTime expectedSince; Process worker; bool workerReady, controlsNeedRecovery; int initialHiddenAttempts; DateTime nextInitialHidden; int workerHwnd, workerPid; DateTime pendingUntil;
+    bool busy, polling, queuedReconnect, confirmed, audioConfirmed, muted, hangupPending; bool? queuedControl; DateTime hangupSince; bool? pendingAction, expectedMute; DateTime expectedSince; Process worker; bool workerReady, controlsNeedRecovery; int initialHiddenAttempts; DateTime nextInitialHidden; int workerHwnd, workerPid; DateTime pendingUntil;
     int missing;
     Point dragStart;
     Point windowStart;
@@ -517,7 +517,7 @@ internal sealed class CallPanel : Form {
     }
     sealed class PillButton : Button {
         public Bitmap GlyphImage;
-        readonly Stopwatch loadingClock=new Stopwatch(); public bool Loading { get { return loadingClock.IsRunning; } } public void SetLoading(bool value){if(value){if(!Loading)loadingClock.Restart();}else loadingClock.Reset();Invalidate();} public void AnimateLoading(){if(Loading&&loadingClock.ElapsedMilliseconds>=110){if(!String.IsNullOrEmpty(Text))Invalidate();else Invalidate(new Rectangle((Width-30)/2,(Height-30)/2,30,30));}}
+        readonly Stopwatch loadingClock=new Stopwatch(); public bool Loading { get { return loadingClock.IsRunning; } } public void SetLoading(bool value){if(value){if(!Loading)loadingClock.Restart();}else loadingClock.Reset();Invalidate();} public void AnimateLoading(){if(Loading){if(!String.IsNullOrEmpty(Text))Invalidate();else Invalidate(new Rectangle((Width-30)/2,(Height-30)/2,30,30));}}
         bool over,pressed;
         public PillButton() {
             SetStyle(ControlStyles.UserPaint|ControlStyles.AllPaintingInWmPaint|ControlStyles.OptimizedDoubleBuffer|ControlStyles.ResizeRedraw,true);
@@ -545,10 +545,10 @@ internal sealed class CallPanel : Form {
                 using(var p=Round(new Rectangle(2,2,Width-5,Height-5),(Height-4)/2))
                 using(var pen=new Pen(Color.FromArgb(140,140,140),1.25f))g.DrawPath(pen,p);
             }
-            if(Loading&&loadingClock.ElapsedMilliseconds>=110){
+            if(Loading){
                 float size=Height*.43f;float x=(Width-size)/2f,y=(Height-size)/2f;
                 Color ink=BackColor.GetBrightness()>.8f?Red:Color.White;
-                float opacity=Math.Min(1f,(loadingClock.ElapsedMilliseconds-110)/80f);
+                float opacity=Math.Min(1f,0.75f+loadingClock.ElapsedMilliseconds/320f);
                 var r=new RectangleF(x,y,size,size);
                 using(var track=new Pen(Color.FromArgb((int)(45*opacity),ink),1.6f))g.DrawEllipse(track,r);
                 using(var arc=new Pen(Color.FromArgb((int)(240*opacity),ink),1.8f)){arc.StartCap=LineCap.Round;arc.EndCap=LineCap.Round;g.DrawArc(arc,r,(float)(loadingClock.Elapsed.TotalSeconds*420%360),250);}
@@ -677,13 +677,13 @@ internal sealed class CallPanel : Form {
     }
     void RefreshState() {
         if(busy||IsDisposed)return;
-        busy=true;
+        busy=true;polling=true;
         ThreadPool.QueueUserWorkItem(delegate {
             State state=null;int audioMask=-1;
             if(initiated&&!confirmed)audioMask=CallAudioState.Read();
             try{state=Read();}catch{}
             if(IsDisposed)return;
-            try{BeginInvoke((Action)delegate {busy=false;if(state!=null&&!String.IsNullOrWhiteSpace(state.DotName)){detectedName=state.DotName;title.Text=DisplayName;}ApplyAudio(audioMask);Apply(state);});}catch{}
+            try{BeginInvoke((Action)delegate {busy=false;polling=false;if(state!=null&&!String.IsNullOrWhiteSpace(state.DotName)){detectedName=state.DotName;title.Text=DisplayName;}ApplyAudio(audioMask);Apply(state);DrainQueued(state,Request,ReconnectBackground);});}catch{}
         });
     }
     void ApplyAudio(int mask){
@@ -704,7 +704,7 @@ internal sealed class CallPanel : Form {
             if(state.StartReady&&!state.Active){if(++missing>=2){Hide();Close();return;}}
             else missing=0;
             if(DateTime.UtcNow-hangupSince<TimeSpan.FromSeconds(12))return;
-            hangupPending=false;clock.Text="Завершение не подтверждено";Show();
+            hangupPending=false;((PillButton)end).SetLoading(false);clock.Text="Завершение не подтверждено";Show();
         }
         if(state.Active) {
             if(state.MicReady&&state.EndReady&&workerReady)SetFallback(false);
@@ -765,7 +765,7 @@ internal sealed class CallPanel : Form {
                 var state=Read();if(state.Available&&state.StartReady&&!state.Active){ended=true;break;}
                 Thread.Sleep(700);
             }}catch{}
-            try{BeginInvoke((Action)delegate{busy=false;hangupPending=false;if(ended){Hide();Close();return;}clock.Text="Завершение не подтверждено";Show();mic.Enabled=end.Enabled=confirmed;});}catch{}
+            try{BeginInvoke((Action)delegate{busy=false;hangupPending=false;((PillButton)end).SetLoading(false);if(ended){Hide();Close();return;}clock.Text="Завершение не подтверждено";Show();mic.Enabled=end.Enabled=confirmed;});}catch{}
         });
     }
     void SetFallback(bool show){
@@ -776,7 +776,7 @@ internal sealed class CallPanel : Form {
         }
         if(drawerSnapshot!=null)return;mic.Visible=end.Visible=!show;openFallback.Visible=backgroundFallback.Visible=show;openFallback.Enabled=backgroundFallback.Enabled=true;
     }
-    void ReconnectBackground(){if(busy||IsDisposed)return;busy=true;openFallback.Enabled=backgroundFallback.Enabled=false;((PillButton)backgroundFallback).SetLoading(true);clock.Text="Подключение…";ThreadPool.QueueUserWorkItem(delegate{
+    void ReconnectBackground(){if(IsDisposed)return;if(busy){if(polling&&!queuedReconnect&&!queuedControl.HasValue){queuedReconnect=true;openFallback.Enabled=backgroundFallback.Enabled=false;((PillButton)backgroundFallback).SetLoading(true);backgroundFallback.Update();}return;}busy=true;openFallback.Enabled=backgroundFallback.Enabled=false;((PillButton)backgroundFallback).SetLoading(true);backgroundFallback.Update();clock.Text="Подключение…";ThreadPool.QueueUserWorkItem(delegate{
         string result=null;
         try{var dir=AppDomain.CurrentDomain.BaseDirectory;using(var proc=Process.Start(new ProcessStartInfo{FileName=System.IO.Path.Combine(dir,@".venv\Scripts\python.exe"),Arguments="\""+System.IO.Path.Combine(dir,"ReconnectBackground.py")+"\"",WorkingDirectory=dir,UseShellExecute=false,CreateNoWindow=true,RedirectStandardOutput=true})){if(proc.WaitForExit(28000)&&proc.ExitCode==0)result=proc.StandardOutput.ReadToEnd().Trim();}}catch{}
         try{BeginInvoke((Action)delegate{busy=false;((PillButton)backgroundFallback).SetLoading(false);openFallback.Enabled=backgroundFallback.Enabled=true;if(result=="ACTIVE mute 0"||result=="ACTIVE mute 1"){confirmed=true;controlsNeedRecovery=true;if(elapsed==null)elapsed=Stopwatch.StartNew();SetMuted(result.EndsWith("1"));clock.Text=Format(elapsedOffset+elapsed.Elapsed);mic.Enabled=end.Enabled=true;SetFallback(false);}else clock.Text="Нужно подключение";RefreshState();});}catch{}
@@ -791,7 +791,7 @@ internal sealed class CallPanel : Form {
     }
     void RecoverControls(bool hangup){
         if(busy||IsDisposed||!confirmed)return;
-        busy=true;((PillButton)(hangup?end:mic)).SetLoading(true);mic.Enabled=end.Enabled=false;StopWorker();
+        busy=true;BeginControlLoading(hangup);StopWorker();
         clock.Text="Подключение…";
         ThreadPool.QueueUserWorkItem(delegate {
             State state=null;string result=null;
@@ -809,7 +809,7 @@ internal sealed class CallPanel : Form {
             try{BeginInvoke((Action)delegate{
                 busy=false;((PillButton)(hangup?end:mic)).SetLoading(false);
                 if(result=="OK end"){Hide();Close();return;}
-                if(result=="ACCEPTED end"){Hide();ConfirmHiddenEnd();return;}
+                if(result=="ACCEPTED end"){((PillButton)end).SetLoading(true);ConfirmHiddenEnd();return;}
                 if(result=="ACCEPTED mute 0"||result=="ACCEPTED mute 1"||result=="PENDING mute 0"||result=="PENDING mute 1"){
                     SetMuted(result.EndsWith("1"));expectedMute=muted;expectedSince=DateTime.UtcNow;
                     controlsNeedRecovery=true;mic.Enabled=end.Enabled=true;RefreshState();return;
@@ -822,12 +822,60 @@ internal sealed class CallPanel : Form {
             });}catch{}
         });
     }
+    void BeginControlLoading(bool hangup){
+        var button=(PillButton)(hangup?end:mic);button.SetLoading(true);
+        mic.Enabled=end.Enabled=false;if(button.IsHandleCreated)button.Update();
+    }
+    void DrainQueued(State state,Action<bool> dispatch,Action reconnect){
+        if(IsDisposed||busy)return;
+        if(queuedControl.HasValue){
+            bool hangup=queuedControl.Value;queuedControl=null;
+            if(!confirmed||hangupPending||(state!=null&&state.Available&&state.StartReady&&!state.Active)){
+                ((PillButton)(hangup?end:mic)).SetLoading(false);
+            }else{
+                if(state==null||!state.Available||!state.Active)controlsNeedRecovery=true;
+                dispatch(hangup);
+            }
+        }else if(queuedReconnect){
+            queuedReconnect=false;
+            if(fallbackShown)reconnect();
+            else {((PillButton)backgroundFallback).SetLoading(false);openFallback.Enabled=backgroundFallback.Enabled=true;}
+        }
+    }
+    public void TestControlClicks(){
+        confirmed=true;busy=true;polling=true;Request(false);
+        if(queuedControl!=false||!((PillButton)mic).Loading||mic.Enabled||end.Enabled)
+            throw new InvalidOperationException("Mute click lost or lacked immediate loading");
+        Request(true);if(queuedControl!=false)throw new InvalidOperationException("Duplicate click replaced first");
+        busy=false;polling=false;int count=0;
+        DrainQueued(new State{Available=true,Active=true},delegate(bool endCall){if(endCall)throw new InvalidOperationException("Wrong action");count++;},delegate{throw new InvalidOperationException("Unexpected reconnect");});
+        DrainQueued(null,delegate{count++;},delegate{count++;});
+        if(count!=1||queuedControl.HasValue)throw new InvalidOperationException("Click did not dispatch exactly once");
+        ((PillButton)mic).SetLoading(false);mic.Enabled=end.Enabled=true;
+        busy=true;polling=true;Request(true);
+        if(queuedControl!=true||!((PillButton)end).Loading)throw new InvalidOperationException("Hang-up lacked loading");
+        busy=false;polling=false;DrainQueued(new State{Available=true,StartReady=true},delegate{throw new InvalidOperationException("Dispatched after end");},delegate{});
+        if(queuedControl.HasValue||((PillButton)end).Loading)throw new InvalidOperationException("Ended call kept loading");
+        fallbackShown=true;busy=true;polling=true;ReconnectBackground();
+        if(!queuedReconnect||!((PillButton)backgroundFallback).Loading)throw new InvalidOperationException("Reconnect click lost");
+        busy=false;polling=false;count=0;DrainQueued(null,delegate{throw new InvalidOperationException("Wrong action");},delegate{count++;});
+        if(count!=1||queuedReconnect)throw new InvalidOperationException("Reconnect not dispatched exactly once");
+        using(var normal=new Bitmap(mic.Width,mic.Height))using(var loading=new Bitmap(mic.Width,mic.Height)){
+            mic.Enabled=true;mic.CreateControl();mic.DrawToBitmap(normal,new Rectangle(0,0,mic.Width,mic.Height));
+            ((PillButton)mic).SetLoading(true);mic.DrawToBitmap(loading,new Rectangle(0,0,mic.Width,mic.Height));
+            int diff=0;for(int y=0;y<normal.Height;y++)for(int x=0;x<normal.Width;x++)if(normal.GetPixel(x,y)!=loading.GetPixel(x,y))diff++;
+            if(diff<20)throw new InvalidOperationException("Loading glyph not visible immediately");
+        }
+    }
     void Request(bool hangup) {
-        if(IsDisposed||!confirmed)return;
-        if(busy){return;}
+        if(IsDisposed||!confirmed||hangupPending)return;
+        if(busy){
+            if(polling&&!queuedControl.HasValue&&!queuedReconnect){queuedControl=hangup;BeginControlLoading(hangup);}
+            return;
+        }
         if(controlsNeedRecovery||worker==null||worker.HasExited||!workerReady){RecoverControls(hangup);return;}
         if(worker==null||worker.HasExited){clock.Text="Обработчик недоступен";RefreshState();return;}
-        busy=true;((PillButton)(hangup?end:mic)).SetLoading(true);mic.Enabled=end.Enabled=false;if(hangup)Hide();
+        busy=true;BeginControlLoading(hangup);
         var child=worker; bool desiredMute=!muted;
         ThreadPool.QueueUserWorkItem(delegate {
             string result=null;
@@ -840,7 +888,7 @@ internal sealed class CallPanel : Form {
             }catch{result=null;}
             try{BeginInvoke((Action)delegate {
                 busy=false;((PillButton)(hangup?end:mic)).SetLoading(false); if(result=="OK end"){Hide();Close();Application.ExitThread();return;}
-                if(result=="ACCEPTED end"){hangupPending=true;hangupSince=DateTime.UtcNow;Hide();RefreshState();return;}
+                if(result=="ACCEPTED end"){hangupPending=true;hangupSince=DateTime.UtcNow;((PillButton)end).SetLoading(true);RefreshState();return;}
                 if(result=="ACCEPTED mute 0"||result=="ACCEPTED mute 1"){
                     SetMuted(result.EndsWith("1"));
                     expectedMute=muted;expectedSince=DateTime.UtcNow;tips.SetToolTip(mic,"Команда принята; состояние приложения обновляется.");

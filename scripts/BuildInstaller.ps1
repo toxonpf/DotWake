@@ -1,6 +1,9 @@
+param([string]$OutputPath="dist\DotWake-Setup.exe")
 $ErrorActionPreference="Stop"
 $root=[IO.Path]::GetFullPath((Join-Path $PSScriptRoot ".."))
 Set-Location -LiteralPath $root
+$output=[IO.Path]::GetFullPath((Join-Path $root $OutputPath))
+New-Item -ItemType Directory -Force -Path (Split-Path -Parent $output) | Out-Null
 & "$PSScriptRoot\Build.ps1"
 if(!(Test-Path -LiteralPath dist\offline-model-en.zip) -or !(Test-Path -LiteralPath dist\offline-model.zip) -or !(Test-Path -LiteralPath dist\offline-model-license.txt) -or !(Test-Path -LiteralPath dist\offline-wheelhouse)){& "$PSScriptRoot\PrepareOffline.ps1"}
 if(@(Get-ChildItem -LiteralPath dist\offline-wheelhouse -Filter "*.whl").Count -lt 3){throw "Offline wheels are incomplete."}
@@ -15,7 +18,7 @@ try{
  foreach($n in "offline-model.zip","offline-model-en.zip","offline-model-license.txt"){[IO.Compression.ZipFileExtensions]::CreateEntryFromFile($zip,(Join-Path $root "dist\$n"),$n,[IO.Compression.CompressionLevel]::NoCompression)|Out-Null}
 }finally{$zip.Dispose()}
 $csc="$env:WINDIR\Microsoft.NET\Framework64\v4.0.30319\csc.exe"
-& $csc /nologo /codepage:65001 /target:winexe /win32icon:src\windows\DotWake.ico /platform:x64 /optimize+ /out:dist\DotWake-Setup.exe /r:System.dll /r:System.Core.dll /r:System.Drawing.dll /r:System.Windows.Forms.dll /r:System.IO.Compression.dll /r:System.IO.Compression.FileSystem.dll "/resource:$payload,DotWake.Payload" src\installer\Installer.cs src\windows\CompanionArt.cs
+& $csc /nologo /codepage:65001 /target:winexe /win32icon:src\windows\DotWake.ico /platform:x64 /optimize+ "/out:$output" /r:System.dll /r:System.Core.dll /r:System.Drawing.dll /r:System.Windows.Forms.dll /r:System.IO.Compression.dll /r:System.IO.Compression.FileSystem.dll "/resource:$payload,DotWake.Payload" src\installer\Installer.cs src\windows\CompanionArt.cs
 if($LASTEXITCODE){throw "Installer build failed"}
-$test=Start-Process -FilePath "$root\dist\DotWake-Setup.exe" -ArgumentList "--verify" -Wait -PassThru -WindowStyle Hidden
+$test=Start-Process -FilePath $output -ArgumentList "--verify" -Wait -PassThru -WindowStyle Hidden
 if($test.ExitCode){throw "Installer payload verification failed"}
