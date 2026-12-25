@@ -28,12 +28,12 @@ DotWake распознаёт заданную русскую фразу на к�
 
 ## Установка
 
-<div align="center"><img src="docs/installer.png" alt="DotWake graphical setup wizard" width="680"></div>
+<div align="center"><img src="docs/installer.ru.png" alt="DotWake graphical setup wizard" width="680"></div>
 
 Понадобятся Windows x64, официальный ChatGPT с доступом к звонкам Dot, Python 3.12 x64 и интернет для первой установки зависимостей и модели.
 
 1. Скачайте **DotWake-Setup.exe** из [Releases](https://github.com/toxonpf/DotWake/releases).
-2. Выберите папку установки и при необходимости автозапуск.
+2. Выберите русский или английский язык, папку установки и при необходимости включите автозапуск.
 3. Настройте имя и фразу, например «Привет, Дот».
 4. Откройте нужный чат Dot и откалибруйте кнопку начала звонка.
 5. В меню Пуск выберите **DotWake → Start listener** и произнесите фразу.

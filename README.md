@@ -40,7 +40,7 @@ DotWake listens for a configurable Russian phrase on your computer, then starts 
 Requirements: Windows x64, the official ChatGPT desktop app with access to Dot calls, Python 3.12 x64, and an internet connection for the initial dependency and model download.
 
 1. Download **DotWake-Setup.exe** from the [Releases](https://github.com/toxonpf/DotWake/releases) page.
-2. Choose an installation folder and optionally enable startup with Windows.
+2. Choose an installation folder and optionally enable startup with Windows. Setup supports English and Russian.
 3. Set your display name and Russian wake phrase, for example **Привет, Дот**.
 4. Open the desired Dot chat in ChatGPT. Calibrate the call button as prompted.
 5. Open **Start menu → DotWake → Start listener**, then say the phrase.

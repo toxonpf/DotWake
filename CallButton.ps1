@@ -1,5 +1,6 @@
-﻿param([ValidateSet('Calibrate','Probe','Invoke','BackgroundProbe','BackgroundInvoke')][string]$Mode='Probe')
+﻿param([ValidateSet('Calibrate','Probe','Invoke','BackgroundProbe','BackgroundInvoke')][string]$Mode='Probe',[ValidateSet('en','ru')][string]$Language='en')
 $ErrorActionPreference='Stop'
+function Say($ru,$en){if($Language -eq 'ru'){$ru}else{$en}}
 [Console]::OutputEncoding=[Text.Encoding]::UTF8
 Add-Type -AssemblyName UIAutomationClient,UIAutomationTypes,WindowsBase,System.Windows.Forms
 Add-Type -TypeDefinition @"
@@ -23,15 +24,15 @@ $startCall='(?i)(start.?call|call.?dot|call|начать.{0,12}звонок|по
 $endCall='(?i)(end.?call|hang.?up|заверш|законч|прервать|отключ)'
 try {
   if ($Mode -eq 'Calibrate') {
-    Write-Host 'Открой чат Dot без активного звонка. Наведи курсор на кнопку НОВОГО звонка.'
-    Write-Host 'Через 8 секунд проверю только выбранную кнопку, не нажимая её.'
+    Write-Host (Say 'Открой чат Dot без активного звонка. Наведи курсор на кнопку НОВОГО звонка.' 'Open the Dot chat with no active call. Hover over the START CALL button.')
+    Write-Host (Say 'Через 8 секунд проверю только выбранную кнопку, не нажимая её.' 'In 8 seconds, the selected button will be inspected without clicking it.')
     Start-Sleep -Seconds 8
     $pos=[System.Windows.Forms.Cursor]::Position
     $el=[System.Windows.Automation.AutomationElement]::FromPoint([System.Windows.Point]::new($pos.X,$pos.Y))
     while ($el -and $el.Current.ControlType -ne [System.Windows.Automation.ControlType]::Button) { $el=$walker.GetParent($el) }
-    if (-not $el) {throw 'Не обнаружена кнопка через Windows Accessibility.'}
+    if (-not $el) {throw (Say 'Не обнаружена кнопка через Windows Accessibility.' 'No button found through Windows Accessibility.')}
     $name=$el.Current.Name
-    if ($name -notmatch $startCall -or $name -match $endCall) {throw "Не подтверждена кнопка начала звонка: $name"}
+    if ($name -notmatch $startCall -or $name -match $endCall) {throw (Say "Не подтверждена кнопка начала звонка: $name" "The start call button was not confirmed: $name")}
     # InvokePattern не обязателен: кнопка будет проверена по живой точке.
     $win=$el
     while ($win) {
@@ -39,12 +40,12 @@ try {
       if (-not $parent -or $parent.Equals($root)) {break}
       $win=$parent
     }
-    if (-not $win -or -not $win.Current.Name){throw 'Не найдено родительское окно.'}
+    if (-not $win -or -not $win.Current.Name){throw (Say 'Не найдено родительское окно.' 'The parent window was not found.')}
     $process=(Get-Process -Id $win.Current.ProcessId -ErrorAction Stop).ProcessName
-    if ($process -notmatch '(?i)openai|chatgpt|codex') {throw "Выбрана кнопка не в официальном приложении: $process"}
+    if ($process -notmatch '(?i)openai|chatgpt|codex') {throw (Say "Выбрана кнопка не в официальном приложении: $process" "The selected button is not in the official app: $process")}
     $cfg=@{windowName=$win.Current.Name; processName=$process; name=$name; automationId=$el.Current.AutomationId}
-    Write-Host "Кнопка: $name; окно: $($cfg.windowName); процесс: $process"
-    if ((Read-Host 'Это кнопка начала звонка Dot? Введи YES') -cne 'YES'){throw 'Калибровка отменена.'}
+    Write-Host (Say "Кнопка: $name; окно: $($cfg.windowName); процесс: $process" "Button: $name; window: $($cfg.windowName); process: $process")
+    if ((Read-Host (Say 'Это кнопка начала звонка Dot? Введи YES' 'Is this the Dot start call button? Type YES')) -cne 'YES'){throw (Say 'Калибровка отменена.' 'Calibration canceled.')}
     $cfg | ConvertTo-Json | Set-Content -LiteralPath $cfgPath -Encoding UTF8
     if(Test-Path -LiteralPath (Join-Path $PSScriptRoot "autostart-requested")){
       try{
@@ -55,11 +56,11 @@ try {
           $lnk.TargetPath=Join-Path $PSScriptRoot ".venv\Scripts\pythonw.exe"
           $lnk.Arguments=[char]34+(Join-Path $PSScriptRoot "WakeBackground.pyw")+[char]34
           $lnk.WorkingDirectory=$PSScriptRoot;$lnk.Save()
-          Write-Host "Автозапуск включён."
-        }else{Write-Host "Ярлык автозапуска уже существует и не изменён."}
-      }catch{Write-Host "Автозапуск не удалось включить."}
+          Write-Host (Say 'Автозапуск включён.' 'Autostart enabled.')
+        }else{Write-Host (Say 'Ярлык автозапуска уже существует и не изменён.' 'An existing startup shortcut was left unchanged.')}
+      }catch{Write-Host (Say 'Автозапуск не удалось включить.' 'Could not enable autostart.')}
     }
-    Write-Host 'Кнопка сохранена. Ничего не нажато.'
+    Write-Host (Say 'Кнопка сохранена. Ничего не нажато.' 'Button saved. Nothing was clicked.')
     exit 0
   }
   if (-not (Test-Path -LiteralPath $cfgPath -PathType Leaf)) {throw 'Сначала запусти Calibrate.cmd.'}
